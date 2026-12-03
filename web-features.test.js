@@ -209,6 +209,37 @@ test('a selected provider only shows that provider content', () => {
   assert.ok(read('vegaAdapter.js').includes('EXCLUDED_PROVIDER_IDS'), 'adult-only upstream providers are not registered');
 });
 
+test('provider picker has content filters and does not steal mobile focus', () => {
+  const tags = read('lib', 'provider-tags.js');
+  assert.ok(tags.includes("movies: 'Movies'"), 'filter labels are shared');
+  assert.ok(html.includes('data-filter="movies"'), 'provider modal exposes a Movies filter');
+  assert.ok(html.includes('data-filter="series"'), 'provider modal exposes a Web Series filter');
+  assert.ok(html.includes('data-filter="hindi"'), 'provider modal exposes a Hindi filter');
+  assert.ok(app.includes('p.tags.includes(activeFilter)'), 'filters match provider content tags');
+  assert.ok(app.includes('providersSearchInput.blur()'), 'closing the picker dismisses the mobile keyboard');
+  assert.ok(app.includes('document.activeElement.blur()'), 'opening the picker does not autofocus search');
+});
+
+test('browse genre is not forwarded as a provider catalog filter', () => {
+  assert.ok(server.includes("const filter = String(req.query.filter || '').trim()"));
+  assert.ok(server.includes('Only an explicit `filter` query is forwarded'));
+});
+
+test('episode downloads include the series title, season and episode', () => {
+  assert.ok(app.includes('function downloadEpisodeTag'));
+  assert.ok(app.includes('function buildDownloadFilename'));
+  assert.ok(app.includes("String(season).padStart(2, '0')"));
+  assert.ok(app.includes("String(episode).padStart(2, '0')"));
+  assert.ok(app.includes('buildDownloadFilename(activeMedia, activeStreamContext'));
+});
+
+test('4KHDHub scraper follows the live movie-card site', () => {
+  const four = read('fourkdhhub.js');
+  assert.ok(four.includes('https://4khdhub.one'));
+  assert.ok(four.includes("$('.movie-card')"));
+  assert.ok(four.includes('async catalog'));
+});
+
 test('netlify deployment runs the Express server', () => {
   assert.ok(fs.existsSync(path.join(__dirname, 'netlify.toml')));
   assert.ok(fs.existsSync(path.join(__dirname, 'netlify', 'server', 'index.mjs')));

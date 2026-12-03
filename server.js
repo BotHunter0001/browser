@@ -381,7 +381,11 @@ app.get([
   let provider = rawProv || 'all';
   if ((!rawProv || rawProv === 'all') && genre === 'anime') provider = 'anikoto';
   if ((!rawProv || rawProv === 'all') && genre === 'drama') provider = 'all';
-  const filter = String(req.query.filter || (genre === 'drama' ? '' : genre)).trim().slice(0, 100);
+  // `genre` is a browse group, not a provider filter. Passing it through as a
+  // filter broke providers whose homepage is not `/` (GokuHD, HiAnime, ...).
+  // Only an explicit `filter` query is forwarded; genre-specific MovieBox
+  // shelves are selected inside getCatalogHomepage().
+  const filter = String(req.query.filter || '').trim().slice(0, 100);
   const page = clampInt(req.query.page, 1, 50, 1);
   if (/^https?:\/\//i.test(filter)) {
     return res.status(400).json({ error: 'Absolute catalog filters are not allowed' });
