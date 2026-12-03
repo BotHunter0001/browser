@@ -4,12 +4,7 @@
   "functions": {
     "server.js": {
       "regions": ["bom1"],
-      "includeFiles": [
-        "vega-dist/**",
-        "vega-manifest.json",
-        "vega-urls.json",
-        "public/**"
-      ]
+      "includeFiles": "{vega-dist/**,vega-manifest.json,vega-urls.json,public/**}"
     }
   }
 }

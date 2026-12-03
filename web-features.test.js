@@ -233,4 +233,5 @@ test('vercel deployment ships runtime-loaded provider files', () => {
   assert.ok(fn.includeFiles.includes('vega-dist/**'));
   assert.ok(fn.includeFiles.includes('vega-manifest.json'));
   assert.ok(fn.includeFiles.includes('public/**'));
+  assert.ok(fn.includeFiles.length <= 256, 'Vercel caps includeFiles at 256 characters');
 });
