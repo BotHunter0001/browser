@@ -209,19 +209,18 @@ test('a selected provider only shows that provider content', () => {
   assert.ok(read('vegaAdapter.js').includes('EXCLUDED_PROVIDER_IDS'), 'adult-only upstream providers are not registered');
 });
 
-test('netlify deployment exposes the API through a function', () => {
+test('netlify deployment runs the Express server', () => {
   assert.ok(fs.existsSync(path.join(__dirname, 'netlify.toml')));
-  assert.ok(fs.existsSync(path.join(__dirname, 'netlify', 'functions', 'api.js')));
+  assert.ok(fs.existsSync(path.join(__dirname, 'netlify', 'server', 'index.mjs')));
   const toml = read('netlify.toml');
   assert.ok(toml.includes('publish = "public"'));
-  assert.ok(toml.includes('/.netlify/functions/api/api/:splat'));
-  assert.ok(toml.includes('NODE_VERSION'));
-  assert.ok(toml.includes('included_files'), 'provider modules ship with the function bundle');
+  assert.ok(toml.includes('[server]'), 'the Express app runs as a Netlify Server');
+  assert.ok(toml.includes('NODE_VERSION = "24"'), 'Netlify Server requires Node 24');
+  assert.ok(toml.includes('includedFiles'), 'runtime-loaded provider files ship with the server');
   assert.ok(toml.includes('vega-dist/**'), 'the runtime-loaded provider bundle is included');
   assert.ok(fs.existsSync(path.join(__dirname, 'lib', 'provider-exclusions.js')), 'excluded provider ids are shared');
-  const fn = read('netlify', 'functions', 'api.js');
-  assert.ok(fn.includes('serverless-http'));
-  assert.ok(fn.includes('basePath'));
-  assert.ok(server.includes('module.exports = { app }'));
+  const entry = read('netlify', 'server', 'index.mjs');
+  assert.ok(entry.includes('startServer'), 'the entrypoint starts the Express app');
+  assert.ok(server.includes('module.exports = { app, startServer }'));
   assert.ok(server.includes('require.main === module'));
 });

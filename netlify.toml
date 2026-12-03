@@ -1,44 +1,29 @@
 [build]
+  # Rebuilds public/tailwind.css with the Tailwind CLI (npm, package-lock.json).
   command = "npm run build"
+  # Static assets (HTML, JS, CSS, vendor scripts) served from the CDN.
+  # The Express app in server.js runs as a Netlify Server (netlify/server/index.mjs)
+  # and handles /api/* and every other path that is not a static file.
   publish = "public"
-  functions = "netlify/functions"
-
-# Provider modules are loaded with runtime-computed require() paths, so the
-# bundler cannot trace them. Ship the whole provider bundle with the function.
-[functions]
-  included_files = ["vega-dist/**", "vega-manifest.json", "vega-urls.json"]
 
 [build.environment]
-  NODE_VERSION = "20"
+  # Netlify Server requires Node.js 24 or later.
+  NODE_VERSION = "24"
 
-# API routes are handled by the Express app inside a Netlify Function.
-# The doubled "api" is the function name plus the Express /api prefix.
-[[redirects]]
-  from = "/api/*"
-  to = "/.netlify/functions/api/api/:splat"
-  status = 200
-
-# Stremio addon catalog routes
-[[redirects]]
-  from = "/manifest.json"
-  to = "/.netlify/functions/api/manifest.json"
-  status = 200
-
-[[redirects]]
-  from = "/catalog/*"
-  to = "/.netlify/functions/api/catalog/:splat"
-  status = 200
+[server]
+  # Files server.js loads at runtime through dynamic require() and fs reads,
+  # which the bundler cannot trace on its own.
+  includedFiles = [
+    "public/**",
+    "vega-dist/**",
+    "vega-manifest.json",
+    "vega-urls.json",
+  ]
 
 [[redirects]]
   from = "/favicon.ico"
   to = "/favicon.svg"
   status = 301
-
-# SPA fallback (static assets are served from public/ before this rule).
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
 
 # Static assets are served by Netlify's CDN, so the Express security headers do
 # not apply to them. Mirror the important ones here.

@@ -1167,11 +1167,11 @@ app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Export the Express app for serverless adapters (Netlify/Vercel). Only start a
-// listening server when this file is executed directly.
-if (require.main === module) {
-  const server = app.listen(PORT, HOST, () => {
-    console.log(`CineSphere Browser running at http://${HOST}:${PORT}`);
+// Export the Express app and a starter for serverless/server hosts. Only start
+// a listening server automatically when this file is executed directly.
+function startServer(port = PORT, host = HOST) {
+  const server = app.listen(port, host, () => {
+    console.log(`CineSphere Browser running at http://${host}:${port}`);
   });
   // requestTimeout covers receiving the request, not streaming the response, so
   // long media playback is unaffected while slow-body uploads still time out.
@@ -1190,8 +1190,13 @@ if (require.main === module) {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  return server;
+}
+
+if (require.main === module) {
+  startServer();
 }
 
 process.on('unhandledRejection', (err) => console.error('[Unhandled Rejection]', err));
 
-module.exports = { app };
+module.exports = { app, startServer };
