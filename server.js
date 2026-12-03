@@ -1199,4 +1199,8 @@ if (require.main === module) {
 
 process.on('unhandledRejection', (err) => console.error('[Unhandled Rejection]', err));
 
-module.exports = { app, startServer };
+// Vercel treats a root server.js as a function entrypoint and requires the
+// default export to be a request handler. An Express app is such a function.
+module.exports = app;
+module.exports.app = app;
+module.exports.startServer = startServer;
