@@ -221,6 +221,16 @@ test('netlify deployment runs the Express server', () => {
   assert.ok(fs.existsSync(path.join(__dirname, 'lib', 'provider-exclusions.js')), 'excluded provider ids are shared');
   const entry = read('netlify', 'server', 'index.mjs');
   assert.ok(entry.includes('startServer'), 'the entrypoint starts the Express app');
-  assert.ok(server.includes('module.exports = { app, startServer }'));
+  assert.ok(server.includes('module.exports = app;'), 'Vercel receives an Express handler as the default export');
+  assert.ok(server.includes('module.exports.startServer = startServer;'));
   assert.ok(server.includes('require.main === module'));
+});
+
+test('vercel deployment ships runtime-loaded provider files', () => {
+  const vercel = JSON.parse(read('vercel.json'));
+  const fn = vercel.functions['server.js'];
+  assert.ok(fn, 'server.js is the Vercel function');
+  assert.ok(fn.includeFiles.includes('vega-dist/**'));
+  assert.ok(fn.includeFiles.includes('vega-manifest.json'));
+  assert.ok(fn.includeFiles.includes('public/**'));
 });
