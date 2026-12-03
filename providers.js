@@ -475,26 +475,8 @@ async function searchAll(query, specificProvider = null, genre = null, page = 1)
     .filter((r) => r.status === 'fulfilled')
     .flatMap((r) => r.value);
 
-  // If specific provider was requested (e.g. movieBoxWeb or hiAnime) and returned 0 results:
-  // Automatically fallback to searching other providers so user is never left with an empty screen!
-  if (flat.length === 0 && specificProvider && specificProvider !== 'all') {
-    const fallbackEntries = Object.entries(registry).filter(([name, p]) => name !== specificProvider && !p.disabled);
-    const fbResults = await Promise.allSettled(
-      fallbackEntries.map(async ([name, p]) => {
-        try {
-          const items = await withTimeout(p.instance.search(cleanQuery, page), 7000, `search(${name}) timed out`);
-          return (items || []).map((i) => ({
-            ...i,
-            provider: name,
-            providerDisplayName: p.displayName,
-          }));
-        } catch {
-          return [];
-        }
-      })
-    );
-    flat = fbResults.filter((r) => r.status === 'fulfilled').flatMap((r) => r.value);
-  }
+  // A named provider shows only its own results. Cross-provider fallback is
+  // intentionally reserved for the "All Providers" search, where it is implicit.
 
   // movieBoxWeb first for movies, hiAnime first for anime, then genre-specific priority.
   const effectiveGenre = normalizeGenre(genre) || detectGenreFromQuery(cleanQuery);
@@ -854,8 +836,12 @@ function withTimeout(promise, ms, message) {
 async function getCatalogHomepage(provider = 'movieBoxWeb', filter = '', page = 1, genre = null) {
   let items = [];
   const targetProvider = provider && provider !== 'all' ? provider : 'movieBoxWeb';
+  // A specific provider must only ever show its own catalog. Fallbacks that mix
+  // in other providers are reserved for the explicit "All Providers" selection.
+  const isAllSelected = !provider || provider === 'all';
+  const isDramaAggregate = provider === 'all' && genre === 'drama';
 
-  if (provider === 'all' && genre === 'drama') {
+  if (isDramaAggregate) {
     const sourceIds = ['kissKh', 'mkvDrama', 'cinemaLuxe', 'Joya9tv', 'movieBoxWeb', 'movieBoxApp'];
     const catalogs = await Promise.allSettled(sourceIds.map(async (sourceId) => {
       const source = registry[sourceId];
@@ -890,8 +876,8 @@ async function getCatalogHomepage(provider = 'movieBoxWeb', filter = '', page = 
       ? dramaProviders
       : null;
 
-  // Genre aggregation above already queried the known drama catalog sources.
-  // Other catalog requests retain the existing provider-first fallback flow.
+  // Genre aggregation above already queried the known drama catalog sources,
+  // so skip the primary provider fetch and never overwrite the aggregated rows.
   const primary = registry[targetProvider]?.instance;
   const inferCatalogType = (catalogFilter) => {
     const value = String(catalogFilter || '');
@@ -909,7 +895,9 @@ async function getCatalogHomepage(provider = 'movieBoxWeb', filter = '', page = 
     ));
   };
 
-  if (targetProvider === 'movieBoxWeb' && !filter && !genre &&
+  if (isDramaAggregate) {
+    // Keep the aggregated drama rows; no single-provider overwrite.
+  } else if (targetProvider === 'movieBoxWeb' && !filter && !genre &&
       primary && typeof primary.catalog === 'function') {
     const categoryFilters = ['/newWeb/movie', '/newWeb/tv-series'];
     const catalogs = await Promise.allSettled(categoryFilters.map((categoryFilter) =>
@@ -945,8 +933,8 @@ async function getCatalogHomepage(provider = 'movieBoxWeb', filter = '', page = 
     }
   }
 
-  // Genre-specific catalogs must not silently fall back to unrelated movie titles.
-  if ((!items || items.length === 0) && catalogGroup) {
+  // 1. Genre-specific catalogs fallback: only when "All Providers" or no provider is selected.
+  if (isAllSelected && (!items || items.length === 0) && catalogGroup) {
     for (const fallbackId of catalogGroup) {
       const fallback = registry[fallbackId];
       if (fallbackId === targetProvider || !fallback || fallback.disabled ||
@@ -964,8 +952,8 @@ async function getCatalogHomepage(provider = 'movieBoxWeb', filter = '', page = 
     }
   }
 
-  // 2. For general catalogs, try MovieBox Web when another provider is empty.
-  if ((!items || items.length === 0) && !catalogGroup && targetProvider !== 'movieBoxWeb') {
+  // 2. For general catalogs, try MovieBox Web when another provider is empty (Fallback only for "All").
+  if (isAllSelected && (!items || items.length === 0) && !catalogGroup && targetProvider !== 'movieBoxWeb') {
     const mbw = registry.movieBoxWeb?.instance;
     if (mbw && typeof mbw.catalog === 'function') {
       try {
@@ -976,8 +964,8 @@ async function getCatalogHomepage(provider = 'movieBoxWeb', filter = '', page = 
     }
   }
 
-  // 3. Generic catalog fallbacks are appropriate only for unfiltered catalogs.
-  if ((!items || items.length === 0) && !catalogGroup) {
+  // 3. Generic catalog fallbacks are appropriate only for unfiltered catalogs (Fallback only for "All").
+  if (isAllSelected && !isDramaAggregate && (!items || items.length === 0) && !catalogGroup) {
     const addon = registry.addon?.instance;
     if (addon && typeof addon.catalog === 'function') {
       try {
@@ -992,8 +980,8 @@ async function getCatalogHomepage(provider = 'movieBoxWeb', filter = '', page = 
     }
   }
 
-  // 4. Fallback to GokuHD if still empty
-  if ((!items || items.length === 0) && !catalogGroup) {
+  // 4. Fallback to GokuHD if still empty (Fallback only for "All")
+  if (isAllSelected && !isDramaAggregate && (!items || items.length === 0) && !catalogGroup) {
     const goku = registry.gokuHD?.instance;
     if (goku && typeof goku.catalog === 'function') {
       try {

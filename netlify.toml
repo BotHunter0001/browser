@@ -1,0 +1,52 @@
+[build]
+  command = "npm run build"
+  publish = "public"
+  functions = "netlify/functions"
+
+# Provider modules are loaded with runtime-computed require() paths, so the
+# bundler cannot trace them. Ship the whole provider bundle with the function.
+[functions]
+  included_files = ["vega-dist/**", "vega-manifest.json", "vega-urls.json"]
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# API routes are handled by the Express app inside a Netlify Function.
+# The doubled "api" is the function name plus the Express /api prefix.
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/api/:splat"
+  status = 200
+
+# Stremio addon catalog routes
+[[redirects]]
+  from = "/manifest.json"
+  to = "/.netlify/functions/api/manifest.json"
+  status = 200
+
+[[redirects]]
+  from = "/catalog/*"
+  to = "/.netlify/functions/api/catalog/:splat"
+  status = 200
+
+[[redirects]]
+  from = "/favicon.ico"
+  to = "/favicon.svg"
+  status = 301
+
+# SPA fallback (static assets are served from public/ before this rule).
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Static assets are served by Netlify's CDN, so the Express security headers do
+# not apply to them. Mirror the important ones here.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Content-Security-Policy = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self'; connect-src 'self' https: http: data: blob:; worker-src 'self' blob:; manifest-src 'self'; upgrade-insecure-requests"
