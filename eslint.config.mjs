@@ -73,6 +73,7 @@ export default [
         // Standard browser globals
         window:       'readonly',
         document:     'readonly',
+        HTMLElement:  'readonly',
         navigator:    'readonly',
         fetch:        'readonly',
         URL:          'readonly',

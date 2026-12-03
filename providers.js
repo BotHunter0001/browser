@@ -5,6 +5,7 @@ const { FourKHDHubProvider } = require('./fourkdhhub');
 const { AddonProvider } = require('./addons');
 const { loadAllVegaProviders } = require('./vegaAdapter');
 const { deduplicateMediaItems, cleanTitleForDeduplication, normalizeTitle } = require('./lib/mediaUtils');
+const { tagsForProvider } = require('./lib/provider-tags');
 
 class HiAnimeProvider {
   constructor() {
@@ -921,7 +922,9 @@ async function getCatalogHomepage(provider = 'movieBoxWeb', filter = '', page = 
     try {
       const catalogFilter = targetProvider === 'movieBoxWeb' && genre === 'movies'
         ? '/newWeb/movie'
-        : filter;
+        : targetProvider === 'movieBoxWeb' && genre === 'series'
+          ? '/newWeb/tv-series'
+          : filter;
       const catalogItems = await withTimeout(
         primary.catalog(catalogFilter, page),
         5500,
@@ -1028,6 +1031,7 @@ function getProvidersList() {
     tagline: val.tagline,
     type: val.type,
     category: val.category || 'Other',
+    tags: tagsForProvider(key, val),
     isVega: Boolean(val.isVega),
     disabled: Boolean(val.disabled),
   }));

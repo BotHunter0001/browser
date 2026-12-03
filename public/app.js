@@ -1050,6 +1050,22 @@ const providerStyles = {
   },
 };
 
+const PROVIDER_TAG_LABELS = {
+  all: 'All',
+  movies: 'Movies',
+  series: 'Web Series',
+  anime: 'Anime',
+  drama: 'Drama',
+  hindi: 'Hindi',
+  hollywood: 'Hollywood',
+  live: 'Live TV',
+  bdix: 'BDIX',
+};
+
+function providerTagLabel(tag) {
+  return PROVIDER_TAG_LABELS[tag] || tag;
+}
+
 /** Human-readable provider name for titles, badges, and empty states. */
 function providerDisplayLabel(providerId) {
   if (!providerId || providerId === 'all') return 'All Providers';
@@ -2081,8 +2097,44 @@ function renderDownloadsTab() {
   `;
 }
 
+/** SxxExx label for episode downloads, or an empty string for movies. */
+function downloadEpisodeTag(context = activeStreamContext) {
+  const season = Number(context?.season);
+  const episode = Number(context?.episode);
+  if (!Number.isFinite(season) || season <= 0 || !Number.isFinite(episode) || episode <= 0) return '';
+  return `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
+}
+
+function downloadExtensionFor(url, fallback = '.mp4') {
+  const match = String(url || '').match(/\.(mp4|mkv|webm|mov|avi|ts)(?:[?#]|$)/i);
+  return match ? `.${match[1].toLowerCase()}` : fallback;
+}
+
+/** Build a readable file name that includes the series title, season and episode. */
+function buildDownloadFilename(media, context, label, extension = '.mp4') {
+  const title = String(media?.title || 'Untitled')
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 90) || 'Untitled';
+  const episodeTag = downloadEpisodeTag(context);
+  const labelPart = String(label || '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50);
+  const parts = [title];
+  if (episodeTag) parts.push(episodeTag);
+  if (labelPart && !/^(source|standard|default)$/i.test(labelPart)) parts.push(labelPart);
+  return `${parts.join('-').slice(0, 140)}${extension}`;
+}
+
+function downloadDisplayTitle(media, context) {
+  const title = String(media?.title || 'Untitled');
+  const episodeTag = downloadEpisodeTag(context);
+  return episodeTag ? `${title} ${episodeTag}` : title;
+}
+
 /** Enqueue a single stream as a downloadable item. */
-function queueDownloadFromStream(mirror, media) {
+function queueDownloadFromStream(mirror, media, context = activeStreamContext) {
   const url = String(mirror?.resolverUrl || '').trim();
   if (!url) {
     showToast('No direct stream URL is available to queue.', 'error');
@@ -2093,11 +2145,9 @@ function queueDownloadFromStream(mirror, media) {
     return;
   }
 
-  const title = String(media?.title || 'Untitled');
+  const title = downloadDisplayTitle(media, context);
   const label = String(mirror.label || 'source').replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 60) || 'source';
-  const extensionMatch = url.match(/\.(mp4|mkv|webm|mov|avi|ts)(?:[?#]|$)/i);
-  const extension = extensionMatch ? `.${extensionMatch[1].toLowerCase()}` : '.mp4';
-  const filename = `${title}-${label}`.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 90) + extension;
+  const filename = buildDownloadFilename(media, context, mirror.label || mirror.quality, downloadExtensionFor(url));
   const id = downloadIdFor(url, title);
 
   const existing = downloads.find((item) => String(item.id) === id);
@@ -2773,11 +2823,16 @@ async function loadStreams(id, provider = 'addon', episodeContext = null) {
       const primaryMirror = mirrors[0];
       const hasDirectUrl = primaryMirror && primaryMirror.resolverUrl;
       const sizeFormatted = r.sizeBytes ? `${(r.sizeBytes / 1024 / 1024 / 1024).toFixed(2)} GB` : null;
-      const mediaExt = /\.(mp4|m3u8|mkv|webm|ts)([?&]|$)/i.test(primaryMirror?.resolverUrl || '') ? '' : '.mp4';
-      const primaryFilename = encodeURIComponent(((activeMedia?.title || 'video') + '-' + (r.quality || 'HD')).replace(/[^a-zA-Z0-9_-]/g, '_') + mediaExt);
+      const episodeTag = downloadEpisodeTag(activeStreamContext);
+      const primaryFilename = encodeURIComponent(buildDownloadFilename(
+        activeMedia,
+        activeStreamContext,
+        r.quality || 'HD',
+        downloadExtensionFor(primaryMirror?.resolverUrl)
+      ));
       const primaryHeadersParam = primaryMirror?.headers ? '&headers=' + encodeURIComponent(JSON.stringify(primaryMirror.headers)) : '';
       const primaryDownloadHref = `/api/download?url=${encodeURIComponent(primaryMirror?.resolverUrl || '')}&filename=${primaryFilename}${primaryMirror?.signCookie ? '&cookie=' + encodeURIComponent(primaryMirror.signCookie) : ''}${primaryHeadersParam}`;
-      const primaryPlayTitle = `${(activeMedia?.title || 'Video')} - ${r.quality || 'Stream'}`;
+      const primaryPlayTitle = `${(activeMedia?.title || 'Video')}${episodeTag ? ` ${episodeTag}` : ''} - ${r.quality || 'Stream'}`;
 
       // Register primary mirror in the store
       const primaryIdx = mirrorStore.length;
@@ -2852,11 +2907,15 @@ async function loadStreams(id, provider = 'addon', episodeContext = null) {
             <span class="text-[11px] text-slate-400 font-medium">Available Mirrors & Formats (${mirrors.length}):</span>
             <div class="flex flex-col gap-1.5">
               ${mirrors.map((m) => {
-                const mExt = /\.(mp4|m3u8|mkv|webm|ts)([?&]|$)/i.test(m.resolverUrl || '') ? '' : '.mp4';
-                const mFilename = encodeURIComponent(((activeMedia?.title || 'video') + '-' + (m.label || 'mirror')).replace(/[^a-zA-Z0-9_-]/g, '_') + mExt);
+                const mFilename = encodeURIComponent(buildDownloadFilename(
+                  activeMedia,
+                  activeStreamContext,
+                  m.label || 'mirror',
+                  downloadExtensionFor(m.resolverUrl)
+                ));
                 const mHeadersParam = m.headers ? '&headers=' + encodeURIComponent(JSON.stringify(m.headers)) : '';
                 const mDownloadHref = `/api/download?url=${encodeURIComponent(m.resolverUrl)}&filename=${mFilename}${m.signCookie ? '&cookie=' + encodeURIComponent(m.signCookie) : ''}${mHeadersParam}`;
-                const mPlayTitle = `${(activeMedia?.title || 'Video')} - ${m.label}`;
+                const mPlayTitle = `${(activeMedia?.title || 'Video')}${episodeTag ? ` ${episodeTag}` : ''} - ${m.label}`;
                 const mIdx = mirrorStore.length;
                 mirrorStore.push({
                   url: m.resolverUrl,
@@ -3330,7 +3389,7 @@ function playStreamSource(rawUrl, title, cookie = '', forceProxy = false, stream
     // Setup utility buttons for HLS streams too
     if (openStreamNewTab) openStreamNewTab.href = url;
     if (downloadPlayerStream) {
-      const filename = encodeURIComponent((title || 'stream').replace(/[^a-zA-Z0-9_-]/g, '_') + '.m3u8');
+      const filename = encodeURIComponent(buildDownloadFilename(activeMedia, activeStreamContext, 'HLS', '.m3u8'));
       downloadPlayerStream.href = `/api/download?url=${encodeURIComponent(url)}&filename=${filename}`;
       downloadPlayerStream.setAttribute('download', filename);
     }
@@ -3386,8 +3445,7 @@ function playStreamSource(rawUrl, title, cookie = '', forceProxy = false, stream
 
   // Setup download button
   if (downloadPlayerStream) {
-    const extMatch = url.match(/\.(mp4|mkv|webm|m3u8|ts)(\?|$)/i);
-    const filename = `${(title || 'video').replace(/[^a-zA-Z0-9_-]/g, '_')}.${extMatch ? extMatch[1].toLowerCase() : 'mp4'}`;
+    const filename = buildDownloadFilename(activeMedia, activeStreamContext, '', downloadExtensionFor(url));
     let dl = `/api/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}`;
     if (cookie) dl += `&cookie=${encodeURIComponent(cookie)}`;
     if (streamHeaders) dl += `&headers=${encodeURIComponent(JSON.stringify(streamHeaders))}`;
@@ -4551,44 +4609,60 @@ function updateProviderUI(provId, provName, selectedGenre) {
 // Select a provider and refresh view
 function selectProvider(provId, provName) {
   selectedProvider = provId;
+  // Selecting a provider means "show me this provider's catalog". Leaving a
+  // previous search query or genre behind made providers like GokuHD and
+  // HiAnime appear empty and re-opened the mobile keyboard.
+  activeGenre = null;
+  if (searchInput) searchInput.value = '';
+  closeSearchSuggestions();
   updateProviderUI(provId, provName);
   closeProvidersModal();
-
-  const currentQuery = searchInput.value.trim();
-  if (currentQuery) {
-    handleSearch(currentQuery);
-  } else {
-    loadCatalogHomepage(provId);
-  }
+  if (searchInput) searchInput.blur();
+  if (providersSearchInput) providersSearchInput.blur();
+  loadCatalogHomepage(provId, null);
 }
 
-// Render Providers Modal Grid with Search & Category Filters
+// Render Providers Modal Grid with Search & Content Filters
 function renderProvidersModalList() {
   if (!providersModalList) return;
   const q = (providersSearchInput?.value || '').toLowerCase().trim();
+  const activeFilter = activeModalCategory || 'all';
 
   let filtered = allProvidersList;
-  if (activeModalCategory !== 'all') {
-    filtered = filtered.filter((p) => (p.category || '').toLowerCase() === activeModalCategory.toLowerCase());
+  if (activeFilter !== 'all') {
+    filtered = filtered.filter((p) => Array.isArray(p.tags) && p.tags.includes(activeFilter));
   }
   if (q) {
-    filtered = filtered.filter((p) =>
-      (p.name || '').toLowerCase().includes(q) ||
-      (p.id || '').toLowerCase().includes(q) ||
-      (p.category || '').toLowerCase().includes(q) ||
-      (p.tagline || '').toLowerCase().includes(q)
-    );
+    filtered = filtered.filter((p) => {
+      const tags = Array.isArray(p.tags) ? p.tags.map(providerTagLabel).join(' ') : '';
+      return (p.name || '').toLowerCase().includes(q) ||
+        (p.id || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q) ||
+        (p.tagline || '').toLowerCase().includes(q) ||
+        tags.toLowerCase().includes(q);
+    });
+  }
+
+  if (providersModalCount) {
+    providersModalCount.textContent = activeFilter === 'all' && !q
+      ? `${allProvidersList.length} Providers`
+      : `${filtered.length} of ${allProvidersList.length} Providers`;
   }
 
   if (filtered.length === 0) {
+    const filterName = activeFilter === 'all' ? 'providers' : `${providerTagLabel(activeFilter).toLowerCase()} providers`;
     providersModalList.innerHTML = `
       <div class="col-span-full py-12 text-center space-y-2">
-        <p class="text-slate-400 text-xs">No providers matching "${escapeHtml(q)}"</p>
-        <button id="btnClearModalSearch" class="text-xs text-amber-400 hover:underline">Clear Search</button>
+        <p class="text-slate-400 text-xs">No ${escapeHtml(filterName)}${q ? ` matching "${escapeHtml(q)}"` : ''}</p>
+        <button id="btnClearModalSearch" class="text-xs text-amber-400 hover:underline">Clear filters</button>
       </div>
     `;
     document.getElementById('btnClearModalSearch')?.addEventListener('click', () => {
       if (providersSearchInput) providersSearchInput.value = '';
+      activeModalCategory = 'all';
+      providerCategoryPills?.querySelectorAll('.quick-chip').forEach((b) => {
+        b.classList.toggle('active', b.dataset.filter === 'all');
+      });
       renderProvidersModalList();
     });
     return;
@@ -4596,6 +4670,8 @@ function renderProvidersModalList() {
 
   providersModalList.innerHTML = filtered.map((p) => {
     const isSelected = selectedProvider === p.id;
+    const tags = Array.isArray(p.tags) && p.tags.length ? p.tags : [p.type || 'source'];
+    const tagLine = tags.slice(0, 3).map(providerTagLabel).join(' • ');
     return `
       <div
         data-provider-id="${escapeHtml(p.id)}"
@@ -4608,10 +4684,10 @@ function renderProvidersModalList() {
             ${isSelected ? '<span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500 text-black font-extrabold uppercase">Active</span>' : ''}
           </div>
           <p class="text-[10px] text-slate-400 truncate mt-0.5">${escapeHtml(p.tagline || p.category || 'Streaming provider')}</p>
-          <div class="flex items-center gap-1.5 mt-1">
-            <span class="text-[9px] font-mono text-slate-500 uppercase">${escapeHtml(p.type || 'source')}</span>
-            <span class="text-slate-600">•</span>
-            <span class="text-[9px] text-amber-400/80 font-mono truncate">${escapeHtml(p.category || 'General')}</span>
+          <div class="flex items-center gap-1.5 mt-1 min-w-0">
+            <span class="text-[9px] text-amber-400/90 font-mono truncate">${escapeHtml(tagLine)}</span>
+            <span class="text-slate-600 shrink-0">•</span>
+            <span class="text-[9px] text-slate-500 font-mono truncate">${escapeHtml(p.category || 'General')}</span>
           </div>
         </div>
         <div class="shrink-0">
@@ -4627,14 +4703,19 @@ function renderProvidersModalList() {
 // Modal open/close helpers
 function openProvidersModal() {
   if (!providersModal) return;
+  // Do not autofocus the provider search on mobile: it pops the keyboard
+  // before the user has chosen whether they want to search.
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   providersModal.classList.remove('hidden');
   providersModal.style.display = 'flex';
   renderProvidersModalList();
-  setTimeout(() => providersSearchInput?.focus(), 80);
 }
 
 function closeProvidersModal() {
   if (!providersModal) return;
+  if (providersModal.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
   providersModal.classList.add('hidden');
   providersModal.style.display = 'none';
 }
@@ -4706,7 +4787,8 @@ providerCategoryPills?.addEventListener('click', (e) => {
   if (!btn) return;
   providerCategoryPills.querySelectorAll('.quick-chip').forEach((b) => b.classList.remove('active'));
   btn.classList.add('active');
-  activeModalCategory = btn.dataset.category || 'all';
+  activeModalCategory = btn.dataset.filter || 'all';
+  if (providersSearchInput) providersSearchInput.blur();
   renderProvidersModalList();
 });
 
@@ -4954,13 +5036,12 @@ topChannelsBar?.addEventListener('click', (e) => {
   selectedProvider = prov;
   activeGenre = g;
   updateProviderUI(prov, btn.dataset.name, g);
-
-  const currentQuery = searchInput.value.trim();
-  if (currentQuery) {
-    handleSearch(currentQuery);
-  } else {
-    loadCatalogHomepage(prov, g);
+  if (searchInput) {
+    searchInput.value = '';
+    searchInput.blur();
   }
+  closeSearchSuggestions();
+  loadCatalogHomepage(prov, g);
 });
 
 // Brand Home Button click returns to catalog homepage
