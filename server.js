@@ -376,7 +376,9 @@ app.get([
 ], async (req, res) => {
   const rawProv = cleanProvider(req.params.provider || req.query.provider, null);
   const genre = String(req.query.genre || req.query.type || '').trim().toLowerCase().slice(0, 30);
-  let provider = rawProv && rawProv !== 'all' ? rawProv : 'movieBoxWeb';
+  // Keep "all" intact so the provider layer can use cross-provider fallbacks.
+  // A named provider never falls back to other providers' catalogs.
+  let provider = rawProv || 'all';
   if ((!rawProv || rawProv === 'all') && genre === 'anime') provider = 'anikoto';
   if ((!rawProv || rawProv === 'all') && genre === 'drama') provider = 'all';
   const filter = String(req.query.filter || (genre === 'drama' ? '' : genre)).trim().slice(0, 100);
@@ -1165,24 +1167,36 @@ app.use((req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-const server = app.listen(PORT, HOST, () => {
-  console.log(`CineSphere Browser running at http://${HOST}:${PORT}`);
-});
-// requestTimeout covers receiving the request, not streaming the response, so
-// long media playback is unaffected while slow-body uploads still time out.
-server.requestTimeout = 120000;
-server.headersTimeout = 30000;
-server.keepAliveTimeout = 15000;
-server.maxHeadersCount = 100; // allow Range/video-request headers without artificial limits
+// Export the Express app and a starter for serverless/server hosts. Only start
+// a listening server automatically when this file is executed directly.
+function startServer(port = PORT, host = HOST) {
+  const server = app.listen(port, host, () => {
+    console.log(`CineSphere Browser running at http://${host}:${port}`);
+  });
+  // requestTimeout covers receiving the request, not streaming the response, so
+  // long media playback is unaffected while slow-body uploads still time out.
+  server.requestTimeout = 120000;
+  server.headersTimeout = 30000;
+  server.keepAliveTimeout = 15000;
+  server.maxHeadersCount = 100; // allow Range/video-request headers without artificial limits
+
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try { await flushDownloads(); } catch { /* best effort */ }
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  return server;
+}
+
+if (require.main === module) {
+  startServer();
+}
 
 process.on('unhandledRejection', (err) => console.error('[Unhandled Rejection]', err));
-let shuttingDown = false;
-const shutdown = async () => {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  try { await flushDownloads(); } catch { /* best effort */ }
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(1), 10000).unref();
-};
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+
+module.exports = { app, startServer };

@@ -184,3 +184,43 @@ test('toast styling and accessible library tabs exist', () => {
   assert.ok(html.includes('aria-selected="true"'));
   assert.ok(app.includes('role="option"'), 'suggestion options expose the listbox option role');
 });
+
+test('search results group by provider and hide providers with no results', () => {
+  assert.ok(app.includes("resultContext.kind === 'search'"));
+  assert.ok(app.includes('const groupsMap = new Map()'));
+  assert.ok(app.includes('groupsMap.get(pKey).items.push(item)'));
+  assert.ok(app.includes('col-span-full'), 'provider sections span the full results grid');
+  assert.ok(app.includes(' across '), 'result count mentions providers');
+  assert.ok(app.includes('function renderMediaCard(item)'), 'cards are shared between catalog and search');
+  assert.ok(app.includes('providerDisplayName || item.provider'), 'cards show the provider name');
+  assert.ok(app.includes('function providerDisplayLabel'), 'human-readable provider names are used in titles and empty states');
+});
+
+test('a selected provider only shows that provider content', () => {
+  const providers = read('providers.js');
+  assert.ok(providers.includes("const isAllSelected = !provider || provider === 'all'"));
+  assert.ok(providers.includes("const isDramaAggregate = provider === 'all' && genre === 'drama'"));
+  assert.ok(providers.includes('if (isAllSelected && (!items || items.length === 0) && catalogGroup)'));
+  assert.ok(providers.includes("targetProvider !== 'movieBoxWeb'"), 'MovieBox fallback is gated to All Providers');
+  assert.ok(providers.includes('A named provider shows only its own results'));
+  assert.ok(server.includes("let provider = rawProv || 'all';"));
+  assert.equal(providers.includes('Automatically fallback to searching other providers'), false);
+  assert.ok(providers.includes('no single-provider overwrite'), 'drama rows are not overwritten by a primary catalog');
+  assert.ok(read('vegaAdapter.js').includes('EXCLUDED_PROVIDER_IDS'), 'adult-only upstream providers are not registered');
+});
+
+test('netlify deployment runs the Express server', () => {
+  assert.ok(fs.existsSync(path.join(__dirname, 'netlify.toml')));
+  assert.ok(fs.existsSync(path.join(__dirname, 'netlify', 'server', 'index.mjs')));
+  const toml = read('netlify.toml');
+  assert.ok(toml.includes('publish = "public"'));
+  assert.ok(toml.includes('[server]'), 'the Express app runs as a Netlify Server');
+  assert.ok(toml.includes('NODE_VERSION = "24"'), 'Netlify Server requires Node 24');
+  assert.ok(toml.includes('includedFiles'), 'runtime-loaded provider files ship with the server');
+  assert.ok(toml.includes('vega-dist/**'), 'the runtime-loaded provider bundle is included');
+  assert.ok(fs.existsSync(path.join(__dirname, 'lib', 'provider-exclusions.js')), 'excluded provider ids are shared');
+  const entry = read('netlify', 'server', 'index.mjs');
+  assert.ok(entry.includes('startServer'), 'the entrypoint starts the Express app');
+  assert.ok(server.includes('module.exports = { app, startServer }'));
+  assert.ok(server.includes('require.main === module'));
+});

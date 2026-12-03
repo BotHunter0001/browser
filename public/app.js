@@ -1050,6 +1050,13 @@ const providerStyles = {
   },
 };
 
+/** Human-readable provider name for titles, badges, and empty states. */
+function providerDisplayLabel(providerId) {
+  if (!providerId || providerId === 'all') return 'All Providers';
+  const match = allProvidersList.find((p) => p.id === providerId);
+  return match?.name || providerStyles[providerId]?.label || providerId;
+}
+
 // ==========================================
 // VEGA-STYLE CONTINUE WATCHING STRIP
 // Reads from cinesphere_history (already tracked) and renders
@@ -2221,7 +2228,108 @@ async function searchMovies(query, provider = 'all', genre = null, page = 1, sig
 /**
  * 2. showSearchResults(results)
  * Renders list of catalog items into results grid with provider origin badges.
+ * For search queries, groups results by provider name and hides providers with 0 results.
  */
+function renderMediaCard(item) {
+  const isMovie = item.type === 'movie';
+  const isSeries = item.type === 'series';
+  const typeLabel = isMovie ? 'Movie' : isSeries ? 'Series' : 'Type unavailable';
+  const typeClass = isMovie ? 'badge-movie' : isSeries ? 'badge-series' : 'bg-slate-700 text-slate-300';
+  const typeDescription = isMovie ? 'Feature Film' : isSeries ? 'TV Series' : 'Media type unavailable';
+  const posterUrl = safeImageUrl(item.poster, POSTER_FALLBACK);
+  const safeTitle = escapeHtml(item.title);
+  const yearDisplay = item.year ? escapeHtml(String(item.year)) : 'HD';
+  const is4K = item.provider === '4khdhub' || (item.tag && /4k|uhd|remux/i.test(item.tag));
+  const qualityBadge = is4K ? '4K Ultra HD' : 'HD 1080p';
+  const inList = isItemInWatchlist(item.subjectId);
+  const provLabel = escapeHtml(item.providerDisplayName || item.provider || 'MovieBox');
+
+  return `
+    <div class="media-card group cursor-pointer" data-action="open-details" data-subject-id="${escapeHtml(item.subjectId)}" data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}">
+      <div class="poster-container">
+        <img
+          src="${posterUrl}"
+          alt="${safeTitle}"
+          loading="lazy"
+          decoding="async"
+          class="poster-img"
+        />
+
+        <!-- Quality Badge Top-Left -->
+        <div class="absolute top-2 left-2">
+          <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/80 backdrop-blur-md text-emerald-400 border border-emerald-500/30 shadow">
+            ${qualityBadge}
+          </span>
+        </div>
+
+        <!-- Type Badge & Watchlist Quick Toggle Top-Right -->
+        <div class="absolute top-2 right-2 flex items-center gap-1.5 z-10">
+          <span class="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded shadow ${typeClass}">
+            ${typeLabel}
+          </span>
+          <button
+            data-action="toggle-card-watchlist"
+            data-subject-id="${escapeHtml(item.subjectId)}"
+            title="${inList ? 'Remove from Watchlist' : 'Add to Watchlist'}"
+            class="w-6 h-6 rounded-lg ${inList ? 'bg-amber-600 text-white border-amber-400' : 'bg-black/75 hover:bg-amber-600 text-slate-200 hover:text-white border-white/10'} backdrop-blur-md flex items-center justify-center border transition cursor-pointer shadow"
+          >
+            <svg class="w-3.5 h-3.5 ${inList ? 'fill-white' : 'fill-none'}" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Release Year & Tag Bottom -->
+        <div class="absolute bottom-2 inset-x-2 flex items-center justify-between pointer-events-none">
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-black/85 backdrop-blur-md text-slate-200 border border-white/10 shadow">
+            ${yearDisplay}
+          </span>
+          ${item.tag ? `
+            <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/90 text-white shadow backdrop-blur-md">
+              ${escapeHtml(item.tag)}
+            </span>
+          ` : ''}
+        </div>
+
+        <!-- Hover Play Overlay (Streaming Platform Style) -->
+        <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center">
+          <div class="w-12 h-12 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-lg shadow-amber-500/50 transform scale-75 group-hover:scale-100 transition-transform">
+            <svg class="w-6 h-6 fill-current ml-0.5" viewBox="0 0 20 20">
+              <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-3 flex flex-col justify-between flex-1 gap-2">
+        <div>
+          <h3 class="font-bold text-sm text-slate-100 group-hover:text-amber-400 transition-colors line-clamp-1">
+            ${safeTitle}
+          </h3>
+          <div class="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400 font-medium">
+            <span>${typeDescription}</span>
+            <span>•</span>
+            <span class="text-slate-300">${yearDisplay}</span>
+          </div>
+          <div class="text-[10px] text-amber-400/90 font-mono mt-0.5 truncate">
+            ${provLabel}
+          </div>
+        </div>
+
+        <button
+          data-action="open-details" data-subject-id="${escapeHtml(item.subjectId)}" data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}"
+          class="w-full py-1.5 px-3 text-xs font-semibold rounded-lg bg-[#211d19] group-hover:bg-amber-600/90 text-slate-200 group-hover:text-white border border-[#2f2924] group-hover:border-amber-500 transition-all flex items-center justify-center gap-1.5"
+        >
+          <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 20 20">
+            <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
+          </svg>
+          <span>Watch Now</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
 function showSearchResults(results, append = false) {
   if (append) {
     const merged = new Map(currentResults.map((item) => [`${item.provider || ''}::${item.subjectId}`, item]));
@@ -2246,10 +2354,9 @@ function showSearchResults(results, append = false) {
     filtered = currentResults.filter(item => item.type === 'series');
   }
 
-  resultsCount.textContent = `${filtered.length} item${filtered.length === 1 ? '' : 's'}`;
-
   if (filtered.length === 0) {
     resultsGrid.innerHTML = '';
+    resultsCount.textContent = '0 items';
     if (resultContext.kind === 'catalog') {
       const catalogName = resultContext.genre === 'drama'
         ? 'Asian Drama'
@@ -2263,7 +2370,12 @@ function showSearchResults(results, append = false) {
     } else {
       if (emptyStateTitle) emptyStateTitle.textContent = 'No media titles found';
       if (emptyStateMessage) {
-        emptyStateMessage.textContent = 'Try checking for typos, selecting "All Providers", or searching another title.';
+        const scopedProvider = resultContext.provider && resultContext.provider !== 'all'
+          ? providerDisplayLabel(resultContext.provider)
+          : null;
+        emptyStateMessage.textContent = scopedProvider
+          ? `${scopedProvider} returned no results for this search. Try "All Providers" or another title.`
+          : 'Try checking for typos, selecting "All Providers", or searching another title.';
       }
     }
     emptyState.classList.remove('hidden');
@@ -2273,102 +2385,43 @@ function showSearchResults(results, append = false) {
 
   emptyState.classList.add('hidden');
 
-  resultsGrid.innerHTML = filtered.map((item) => {
-    const isMovie = item.type === 'movie';
-    const isSeries = item.type === 'series';
-    const typeLabel = isMovie ? 'Movie' : isSeries ? 'Series' : 'Type unavailable';
-    const typeClass = isMovie ? 'badge-movie' : isSeries ? 'badge-series' : 'bg-slate-700 text-slate-300';
-    const typeDescription = isMovie ? 'Feature Film' : isSeries ? 'TV Series' : 'Media type unavailable';
-    const posterUrl = safeImageUrl(item.poster, POSTER_FALLBACK);
-    const safeTitle = escapeHtml(item.title);
-    const yearDisplay = item.year ? escapeHtml(String(item.year)) : 'HD';
-    const is4K = item.provider === '4khdhub' || (item.tag && /4k|uhd|remux/i.test(item.tag));
-    const qualityBadge = is4K ? '4K Ultra HD' : 'HD 1080p';
-    const inList = isItemInWatchlist(item.subjectId);
+  // Search Results view: group by provider name and omit providers without results
+  if (resultContext.kind === 'search') {
+    const groupsMap = new Map();
+    for (const item of filtered) {
+      const pKey = item.provider || 'movieBoxWeb';
+      const pName = item.providerDisplayName || pKey;
+      if (!groupsMap.has(pKey)) {
+        groupsMap.set(pKey, { id: pKey, name: pName, items: [] });
+      }
+      groupsMap.get(pKey).items.push(item);
+    }
 
-    return `
-      <div class="media-card group cursor-pointer" data-action="open-details" data-subject-id="${escapeHtml(item.subjectId)}" data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}">
-        <div class="poster-container">
-          <img
-            src="${posterUrl}"
-            alt="${safeTitle}"
-            loading="lazy"
-            decoding="async"
-            class="poster-img"
-          />
+    resultsCount.textContent = `${filtered.length} result${filtered.length === 1 ? '' : 's'} across ${groupsMap.size} provider${groupsMap.size === 1 ? '' : 's'}`;
 
-          <!-- Quality Badge Top-Left -->
-          <div class="absolute top-2 left-2">
-            <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/80 backdrop-blur-md text-emerald-400 border border-emerald-500/30 shadow">
-              ${qualityBadge}
-            </span>
-          </div>
-
-          <!-- Type Badge & Watchlist Quick Toggle Top-Right -->
-          <div class="absolute top-2 right-2 flex items-center gap-1.5 z-10">
-            <span class="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded shadow ${typeClass}">
-              ${typeLabel}
-            </span>
-            <button
-              data-action="toggle-card-watchlist"
-              data-subject-id="${escapeHtml(item.subjectId)}"
-              title="${inList ? 'Remove from Watchlist' : 'Add to Watchlist'}"
-              class="w-6 h-6 rounded-lg ${inList ? 'bg-amber-600 text-white border-amber-400' : 'bg-black/75 hover:bg-amber-600 text-slate-200 hover:text-white border-white/10'} backdrop-blur-md flex items-center justify-center border transition cursor-pointer shadow"
-            >
-              <svg class="w-3.5 h-3.5 ${inList ? 'fill-white' : 'fill-none'}" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
-              </svg>
-            </button>
-          </div>
-
-          <!-- Release Year & Tag Bottom -->
-          <div class="absolute bottom-2 inset-x-2 flex items-center justify-between pointer-events-none">
-            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-black/85 backdrop-blur-md text-slate-200 border border-white/10 shadow">
-              ${yearDisplay}
-            </span>
-            ${item.tag ? `
-              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/90 text-white shadow backdrop-blur-md">
-                ${escapeHtml(item.tag)}
-              </span>
-            ` : ''}
-          </div>
-
-          <!-- Hover Play Overlay (Streaming Platform Style) -->
-          <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center">
-            <div class="w-12 h-12 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-lg shadow-amber-500/50 transform scale-75 group-hover:scale-100 transition-transform">
-              <svg class="w-6 h-6 fill-current ml-0.5" viewBox="0 0 20 20">
-                <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
-              </svg>
+    resultsGrid.innerHTML = Array.from(groupsMap.values()).map((group) => {
+      const cardsHtml = group.items.map(renderMediaCard).join('');
+      return `
+        <div class="col-span-full space-y-3 pt-3 first:pt-0">
+          <div class="flex items-center justify-between border-b border-[#2f2924] pb-2">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              <h3 class="text-sm font-bold text-white uppercase tracking-wider">${escapeHtml(group.name)}</h3>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 font-semibold">${group.items.length} title${group.items.length === 1 ? '' : 's'}</span>
             </div>
           </div>
-        </div>
-
-        <div class="p-3 flex flex-col justify-between flex-1 gap-2">
-          <div>
-            <h3 class="font-bold text-sm text-slate-100 group-hover:text-amber-400 transition-colors line-clamp-1">
-              ${safeTitle}
-            </h3>
-            <div class="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400 font-medium">
-              <span>${typeDescription}</span>
-              <span>•</span>
-              <span class="text-slate-300">${yearDisplay}</span>
-            </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+            ${cardsHtml}
           </div>
-
-          <button
-            data-action="open-details" data-subject-id="${escapeHtml(item.subjectId)}" data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}"
-            class="w-full py-1.5 px-3 text-xs font-semibold rounded-lg bg-[#211d19] group-hover:bg-amber-600/90 text-slate-200 group-hover:text-white border border-[#2f2924] group-hover:border-amber-500 transition-all flex items-center justify-center gap-1.5"
-          >
-            <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 20 20">
-              <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
-            </svg>
-            <span>Watch Now</span>
-          </button>
         </div>
-      </div>
-    `;
-  }).join('');
+      `;
+    }).join('');
+    return;
+  }
 
+  // Catalog view: render flat grid
+  resultsCount.textContent = `${filtered.length} item${filtered.length === 1 ? '' : 's'}`;
+  resultsGrid.innerHTML = filtered.map(renderMediaCard).join('');
 }
 
 /**
@@ -3587,7 +3640,7 @@ async function loadCatalogHomepage(provider = selectedProvider, genre = activeGe
     loadMoreBtn.textContent = 'Loading...';
   }
 
-  const provLabel = providerStyles[provider]?.label || provider;
+  const provLabel = providerDisplayLabel(provider);
   const catalogLabel = genre === 'drama'
     ? 'Asian Drama'
     : genre === 'anime'
@@ -3678,7 +3731,7 @@ async function handleSearch(query) {
   searchBtn.disabled = true;
   searchBtnText.textContent = 'Searching...';
   searchSpinner.classList.remove('hidden');
-  resultsTitle.textContent = `Results for "${cleanQuery}"`;
+  resultsTitle.textContent = `Results for "${cleanQuery}" • ${providerDisplayLabel(selectedProvider)}`;
 
   try {
     const data = await searchMovies(cleanQuery, selectedProvider, activeGenre, 1, controller.signal);

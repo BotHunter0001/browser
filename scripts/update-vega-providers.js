@@ -15,6 +15,7 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
+const { EXCLUDED_PROVIDER_IDS } = require('../lib/provider-exclusions');
 const REPO = 'Zenda-Cross/vega-providers';
 const REF = process.env.VEGA_PROVIDERS_REF || 'main';
 const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${REF}`;
@@ -237,7 +238,9 @@ async function main() {
     return;
   }
 
-  const files = await listRemoteDistFiles(remoteManifest);
+  const files = await listRemoteDistFiles(
+    remoteManifest.filter((entry) => !EXCLUDED_PROVIDER_IDS.has(entry.value))
+  );
   log(`Downloading ${files.length} provider module(s)...`);
 
   const versionByProvider = new Map(remoteManifest.map((entry) => [entry.value, entry.version]));

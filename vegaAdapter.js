@@ -4,6 +4,7 @@
 const path = require('path');
 const fs = require('fs');
 const { providerContext } = require('./vegaContext');
+const { EXCLUDED_PROVIDER_IDS } = require('./lib/provider-exclusions');
 
 class VegaAdapter {
   constructor(manifestEntry) {
@@ -405,7 +406,7 @@ function loadAllVegaProviders(includeDisabled = true) {
   try {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     return manifest
-      .filter((p) => p && p.value && (includeDisabled || !p.disabled))
+      .filter((p) => p && p.value && !EXCLUDED_PROVIDER_IDS.has(p.value) && (includeDisabled || !p.disabled))
       .map((p) => new VegaAdapter(p));
   } catch (e) {
     console.error('Failed to load Vega providers manifest:', e);

@@ -12,4 +12,7 @@ process.env.DOWNLOAD_DIR ??= path.join(os.tmpdir(), 'downloads')
 // instead of being bundled into this file: it resolves public/, vega-dist/
 // and its JSON data files relative to its own __dirname.
 const require = createRequire(import.meta.url)
-require('../../server.js')
+const { startServer } = require('../../server.js')
+
+// server.js only auto-starts when run directly, so start it explicitly here.
+startServer()
