@@ -312,7 +312,7 @@ a:focus-visible {
   top: 0.75rem;
   left: 0.75rem;
   z-index: 4;
-  max-width: min(72%, 34rem);
+  max-width: min(58%, 34rem);
   padding: 0.4rem 0.65rem;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 0.55rem;
@@ -622,6 +622,225 @@ a:focus-visible {
 
 .player-next-label {
   line-height: 1;
+}
+
+/* Episodes pill over the video: switch episode without leaving the player. */
+.player-episodes-btn {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.65rem;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 2.5rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 9999px;
+  background: rgba(10, 9, 8, 0.76);
+  color: #f8fafc;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  transition: opacity 180ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.player-episodes-btn.hidden {
+  display: none;
+}
+
+.player-episodes-btn:hover {
+  border-color: rgba(250, 204, 21, 0.6);
+  background: rgba(250, 204, 21, 0.18);
+  color: #facc15;
+}
+
+.player-episodes-btn svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.video-player-container.controls-hidden .player-episodes-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.player-episode-picker {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: #0a0908;
+  color: #f8fafc;
+}
+
+.player-episode-picker.hidden {
+  display: none;
+}
+
+.player-episode-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem 0.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.player-episode-picker-kicker {
+  color: #facc15;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.5rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.player-episode-picker-title {
+  overflow: hidden;
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-episode-picker-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  font-size: 0.8rem;
+}
+
+.player-episode-picker-close:hover {
+  background: rgba(250, 204, 21, 0.18);
+  color: #facc15;
+}
+
+.player-episode-picker-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.player-episode-picker-tools label {
+  color: #94a3b8;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.52rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.player-episode-picker-tools select {
+  min-height: 1.9rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.25rem 0.45rem;
+  border: 1px solid rgba(71, 60, 52, 0.95);
+  border-radius: 0.4rem;
+  background: #17130f;
+  color: #e2e8f0;
+  font-size: 0.66rem;
+}
+
+.player-episode-audio {
+  flex: 0 0 auto;
+  max-width: 42%;
+  overflow: hidden;
+  padding: 0.2rem 0.42rem;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  border-radius: 9999px;
+  color: #facc15;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.5rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-episode-list {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0.45rem 0.6rem 0.7rem;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.player-episode-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.4rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid rgba(47, 41, 36, 0.95);
+  border-radius: 0.5rem;
+  background: #14110f;
+  color: #e2e8f0;
+  font-size: 0.68rem;
+  text-align: left;
+}
+
+.player-episode-item:hover {
+  border-color: rgba(250, 204, 21, 0.5);
+}
+
+.player-episode-item.is-current {
+  border-color: rgba(250, 204, 21, 0.6);
+  background: rgba(250, 204, 21, 0.1);
+}
+
+.player-episode-number {
+  flex: 0 0 auto;
+  min-width: 2.3rem;
+  color: #facc15;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.58rem;
+  font-weight: 700;
+}
+
+.player-episode-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-episode-playing {
+  flex: 0 0 auto;
+  color: #facc15;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.48rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.player-episode-empty {
+  padding: 0.8rem;
+  color: #94a3b8;
+  font-size: 0.65rem;
+  text-align: center;
 }
 
 /* Episode row selected by "View Available Streaming Sources" or playback. */
@@ -1271,6 +1490,28 @@ button:active {
     max-height: 56vh;
   }
 
+  /* Give the in-player episode picker room to breathe on a phone. */
+  .video-player-container.picker-open:not(.is-fullscreen) {
+    aspect-ratio: auto;
+    height: min(72vh, 32rem);
+    max-height: 72vh;
+  }
+
+  .player-episodes-btn {
+    min-height: 2.75rem;
+    padding: 0.35rem 0.7rem;
+    font-size: 0.66rem;
+  }
+
+  .player-episode-picker-close {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .player-episode-item {
+    min-height: 2.75rem;
+  }
+
   .player-controls {
     padding: 1.8rem 0.55rem 0.3rem;
   }
@@ -1457,6 +1698,151 @@ button:active {
   }
 }
 
+/* Provider picker on phones: full-height sheet, compact chrome, two columns.
+   The old layout stacked a large header, search, unified button and wrapping
+   filter pills above the list, leaving room for barely one provider card. */
+@media (max-width: 640px) {
+  #providersModal {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  #providersModal > div {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .providers-modal-head {
+    padding: 0.55rem 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .providers-modal-icon {
+    width: 2.1rem;
+    height: 2.1rem;
+  }
+
+  .providers-modal-icon svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+
+  .providers-title-long {
+    display: none;
+  }
+
+  .providers-modal-title {
+    font-size: 0.95rem;
+  }
+
+  .providers-modal-count {
+    padding: 0.2rem 0.35rem;
+    font-size: 0.5rem;
+  }
+
+  .providers-modal-desc {
+    display: none;
+  }
+
+  .providers-modal-filters {
+    padding: 0.5rem 0.65rem !important;
+    gap: 0.5rem;
+  }
+
+  .providers-search-row {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0.4rem;
+  }
+
+  .providers-search-row > div {
+    min-width: 0;
+  }
+
+  #providersSearchInput {
+    min-height: 2.75rem;
+    padding-left: 2rem;
+    font-size: 0.7rem;
+  }
+
+  .providers-unified-btn {
+    flex: 0 0 auto;
+    min-height: 2.75rem;
+    padding: 0.3rem 0.55rem;
+    font-size: 0.62rem;
+  }
+
+  .providers-filter-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.15rem;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .providers-filter-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .providers-filter-pills .quick-chip {
+    flex: 0 0 auto;
+    min-height: 2.25rem;
+    padding: 0.3rem 0.65rem !important;
+    font-size: 0.66rem;
+  }
+
+  #providersModalList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    padding: 0.5rem 0.6rem calc(0.65rem + env(safe-area-inset-bottom));
+  }
+
+  .provider-modal-card {
+    min-height: 4.25rem;
+    padding: 0.5rem 0.55rem;
+    gap: 0.3rem;
+    border-radius: 0.7rem;
+  }
+
+  .provider-card-active,
+  .provider-card-tagline {
+    display: none;
+  }
+
+  .provider-card-tags {
+    margin-top: 0.2rem;
+  }
+
+  .provider-card-dot,
+  .provider-card-category {
+    display: none;
+  }
+
+  .provider-card-name {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 0.7rem;
+    line-height: 1.2;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .provider-card-state {
+    padding: 0.25rem 0.4rem;
+    font-size: 0.56rem;
+  }
+
+  .providers-modal-footer {
+    display: none;
+  }
+}
+
 /* Landscape phones: prioritise the video, not the modal chrome. */
 @media (orientation: landscape) and (max-height: 520px) {
   .video-player-container:not(.is-fullscreen) {
@@ -1582,6 +1968,11 @@ body {
     left: 0.5rem;
     max-width: calc(100% - 1rem);
     padding: 0.32rem 0.5rem;
+  }
+
+  /* Leave the top-right Episodes pill uncovered on series playback. */
+  .video-player-container.has-episodes .player-now-playing {
+    max-width: calc(100% - 7.5rem);
   }
 
   .player-now-playing-title {
