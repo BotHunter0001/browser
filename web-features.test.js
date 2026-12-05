@@ -95,6 +95,17 @@ test('series player has a real next-episode button and series-only resolver', ()
   assert.ok(css.includes('.player-control-btn.hidden'), 'series-only button can actually be hidden');
 });
 
+test('series audio defaults to original or English and shows one language at a time', () => {
+  assert.ok(html.includes('id="seriesAudioSelect"'));
+  assert.ok(!html.includes('All (English, Hindi, Original)'), 'the every-language option is gone');
+  assert.match(html, /<option value="original" selected>Original Audio<\/option>/);
+  assert.ok(app.includes('function defaultSeriesAudio'));
+  assert.ok(app.includes("['original', 'english', 'hindi'].find((language) => available.has(language))"));
+  assert.ok(app.includes('function populateSeriesSeasonOptions'));
+  assert.ok(app.includes('populateSeriesSeasonOptions(activeMedia, seriesAudioSelect.value)'));
+  assert.ok(app.includes('populateSeriesSeasonOptions(movie, seriesAudio)'));
+});
+
 test('series View Sources selects the first episode before querying sources', () => {
   assert.ok(app.includes('function getFirstEpisodeContext'));
   assert.ok(app.includes('function markSelectedEpisode'));
@@ -271,6 +282,11 @@ test('player shows the media title and episode during playback', () => {
   assert.ok(app.includes("playerNowPlaying.setAttribute('aria-label', `Now playing: ${nowPlayingTitle}`)"));
   assert.ok(css.includes('.player-now-playing'));
   assert.ok(css.includes('.video-player-container:fullscreen .player-now-playing'));
+  assert.ok(!html.includes('player-now-playing-label'), 'the overlay shows only the media name');
+  assert.ok(
+    css.includes('.video-player-container.controls-hidden .player-now-playing'),
+    'the title hides together with the player controls'
+  );
 });
 
 test('netlify deployment runs the Express server', () => {
