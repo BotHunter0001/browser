@@ -240,6 +240,39 @@ test('4KHDHub scraper follows the live movie-card site', () => {
   assert.ok(four.includes('async catalog'));
 });
 
+test('media cards show honest metadata and accessible actions', () => {
+  assert.ok(app.includes('function mediaQualityBadge'), 'quality badges come from real metadata');
+  assert.ok(app.includes("return { label: '4K'"));
+  assert.ok(app.includes("return { label: '1080p'"));
+  assert.ok(!app.includes("'HD 1080p'"), 'cards no longer invent a 1080p label');
+  assert.ok(!app.includes('4K Ultra HD'), 'cards no longer mark every 4KHDHub title as 4K');
+  assert.ok(!app.includes('Watch Now'), 'the CTA matches what it actually does');
+  assert.ok(app.includes('View Details'));
+  assert.ok(app.includes('class="poster-hit"'), 'the poster is a keyboard-operable control');
+  assert.ok(app.includes('aria-pressed="${inList ?'));
+  assert.ok(app.includes("btn.setAttribute('aria-pressed', String(inList))"));
+  assert.ok(app.includes('function watchlistButtonLabel'));
+  assert.ok(app.includes('line-clamp-2 min-h-[2.5rem]'), 'long titles get two lines');
+  assert.ok(app.includes('watchlist-btn'), 'watchlist controls use the shared size helper');
+  assert.ok(app.includes('providerBadgeClass'), 'the provider is shown as a styled chip');
+  assert.ok(css.includes('.media-card .poster-hit'), 'poster focus styles exist');
+  assert.ok(css.includes('.media-card .watchlist-btn::after'), 'watchlist tap targets are enlarged');
+  assert.ok(css.includes('transform: translateY(-5px)'));
+  assert.ok(!css.includes('rotate(-0.3deg)'), 'hover no longer tilts the card');
+  assert.ok(css.includes('prefers-reduced-motion'), 'card motion respects reduced-motion settings');
+});
+
+test('player shows the media title and episode during playback', () => {
+  assert.ok(html.includes('id="playerNowPlaying"'), 'the player has a now-playing overlay');
+  assert.ok(html.includes('id="playerMediaTitle"'), 'the overlay has a title element');
+  assert.ok(app.includes("const playerMediaTitle = document.getElementById('playerMediaTitle')"));
+  assert.ok(app.includes('downloadDisplayTitle(activeMedia, activeStreamContext)'));
+  assert.ok(app.includes('playerMediaTitle.textContent = nowPlayingTitle'));
+  assert.ok(app.includes("playerNowPlaying.setAttribute('aria-label', `Now playing: ${nowPlayingTitle}`)"));
+  assert.ok(css.includes('.player-now-playing'));
+  assert.ok(css.includes('.video-player-container:fullscreen .player-now-playing'));
+});
+
 test('netlify deployment runs the Express server', () => {
   assert.ok(fs.existsSync(path.join(__dirname, 'netlify.toml')));
   assert.ok(fs.existsSync(path.join(__dirname, 'netlify', 'server', 'index.mjs')));
@@ -261,6 +294,7 @@ test('vercel deployment ships runtime-loaded provider files', () => {
   const vercel = JSON.parse(read('vercel.json'));
   const fn = vercel.functions['server.js'];
   assert.ok(fn, 'server.js is the Vercel function');
+  assert.equal(typeof fn.includeFiles, 'string', 'Vercel requires includeFiles to be a glob string');
   assert.ok(fn.includeFiles.includes('vega-dist/**'));
   assert.ok(fn.includeFiles.includes('vega-manifest.json'));
   assert.ok(fn.includeFiles.includes('public/**'));

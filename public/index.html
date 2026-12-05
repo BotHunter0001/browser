@@ -517,6 +517,10 @@
 
           <div class="video-player-container" id="videoPlayerContainer">
             <video id="videoPlayer" playsinline tabindex="0" aria-label="Video player"></video>
+            <div id="playerNowPlaying" class="player-now-playing" aria-live="polite" aria-atomic="true">
+              <span class="player-now-playing-label">Now Playing</span>
+              <span id="playerMediaTitle" class="player-now-playing-title">Stream Player</span>
+            </div>
             <div id="playerLoading" class="player-loading hidden" role="status" aria-live="polite">
               <span class="player-loading-spinner" aria-hidden="true"></span>
               <span id="playerLoadingText">Loading stream...</span>
