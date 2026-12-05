@@ -104,6 +104,10 @@ test('series audio defaults to original or English and shows one language at a t
   assert.ok(app.includes('function populateSeriesSeasonOptions'));
   assert.ok(app.includes('populateSeriesSeasonOptions(activeMedia, seriesAudioSelect.value)'));
   assert.ok(app.includes('populateSeriesSeasonOptions(movie, seriesAudio)'));
+  assert.ok(app.includes('function getSeriesSeasonVariants'), 'provider audio variants are deduped');
+  assert.ok(app.includes("const variant = variants.find((entry) => entry.seasonNumber === selectedSeason)"));
+  assert.ok(app.includes('getSeriesSeasonVariants(media, selectedAudio)'), 'next-episode walking skips duplicate variants');
+  assert.ok(app.includes('function populateSeriesAudioOptions'), 'the audio dropdown is built from available tracks');
 });
 
 test('series View Sources selects the first episode before querying sources', () => {
