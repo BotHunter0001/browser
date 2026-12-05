@@ -394,6 +394,8 @@ const streamsCountBadge = document.getElementById('streamsCountBadge');
 
 const playerContainer = document.getElementById('playerContainer');
 const videoPlayer = document.getElementById('videoPlayer');
+const playerNowPlaying = document.getElementById('playerNowPlaying');
+const playerMediaTitle = document.getElementById('playerMediaTitle');
 const activeStreamTitle = document.getElementById('activeStreamTitle');
 const playerModeBadge = document.getElementById('playerModeBadge');
 const toggleProxyBtn = document.getElementById('toggleProxyBtn');
@@ -1722,15 +1724,13 @@ function syncCardWatchlistIcons() {
   buttons.forEach((btn) => {
     const id = btn.dataset.subjectId;
     const inList = isItemInWatchlist(id);
-    btn.title = inList ? 'Remove from Watchlist' : 'Add to Watchlist';
+    const label = watchlistButtonLabel(inList, btn.dataset.title || 'this title');
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-pressed', String(inList));
+    btn.className = watchlistButtonClass(inList);
     const svg = btn.querySelector('svg');
-    if (inList) {
-      btn.className = 'w-6 h-6 rounded-lg bg-amber-600 text-white border border-amber-400 backdrop-blur-md flex items-center justify-center transition cursor-pointer shadow';
-      if (svg) svg.setAttribute('fill', 'white');
-    } else {
-      btn.className = 'w-6 h-6 rounded-lg bg-black/75 hover:bg-amber-600 text-slate-200 hover:text-white border border-white/10 backdrop-blur-md flex items-center justify-center transition cursor-pointer shadow';
-      if (svg) svg.setAttribute('fill', 'none');
-    }
+    if (svg) svg.setAttribute('fill', inList ? 'white' : 'none');
   });
 }
 
@@ -2280,103 +2280,147 @@ async function searchMovies(query, provider = 'all', genre = null, page = 1, sig
  * Renders list of catalog items into results grid with provider origin badges.
  * For search queries, groups results by provider name and hides providers with 0 results.
  */
+/** Quality badge derived from real provider metadata, never guessed. */
+function mediaQualityBadge(item) {
+  const haystack = `${item?.quality || ''} ${item?.tag || ''} ${item?.title || ''}`;
+  if (/\b(2160p|4k|uhd|remux)\b/i.test(haystack)) {
+    return { label: '4K', className: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40' };
+  }
+  if (/\b1080p\b/i.test(haystack)) {
+    return { label: '1080p', className: 'bg-slate-900/90 text-slate-200 border-white/15' };
+  }
+  if (/\b720p\b/i.test(haystack)) {
+    return { label: '720p', className: 'bg-slate-900/90 text-slate-200 border-white/15' };
+  }
+  return null;
+}
+
+function watchlistButtonClass(inList) {
+  return `watchlist-btn w-8 h-8 rounded-lg ${inList ? 'bg-amber-600 text-white border-amber-400' : 'bg-black/75 hover:bg-amber-600 text-slate-200 hover:text-white border-white/10'} backdrop-blur-md flex items-center justify-center border transition cursor-pointer shadow`;
+}
+
+function watchlistButtonLabel(inList, title) {
+  return `${inList ? 'Remove' : 'Add'} ${title} ${inList ? 'from' : 'to'} watchlist`;
+}
+
 function renderMediaCard(item) {
   const isMovie = item.type === 'movie';
   const isSeries = item.type === 'series';
-  const typeLabel = isMovie ? 'Movie' : isSeries ? 'Series' : 'Type unavailable';
-  const typeClass = isMovie ? 'badge-movie' : isSeries ? 'badge-series' : 'bg-slate-700 text-slate-300';
-  const typeDescription = isMovie ? 'Feature Film' : isSeries ? 'TV Series' : 'Media type unavailable';
+  const typeDescription = isMovie ? 'Movie' : isSeries ? 'Series' : 'Type unavailable';
   const posterUrl = safeImageUrl(item.poster, POSTER_FALLBACK);
   const safeTitle = escapeHtml(item.title);
-  const yearDisplay = item.year ? escapeHtml(String(item.year)) : 'HD';
-  const is4K = item.provider === '4khdhub' || (item.tag && /4k|uhd|remux/i.test(item.tag));
-  const qualityBadge = is4K ? '4K Ultra HD' : 'HD 1080p';
+  const year = item.year ? escapeHtml(String(item.year)) : '';
+  const quality = mediaQualityBadge(item);
   const inList = isItemInWatchlist(item.subjectId);
-  const provLabel = escapeHtml(item.providerDisplayName || item.provider || 'MovieBox');
+  const providerName = item.providerDisplayName || item.provider || 'MovieBox';
+  const provLabel = escapeHtml(
+    item.providerDisplayName || item.provider
+      ? providerDisplayLabel(item.providerDisplayName || item.provider)
+      : providerName
+  );
+  const providerBadgeClass = providerStyles[item.provider]?.badgeClass || 'bg-amber-500/10 text-amber-300 border-amber-500/30';
+  const watchlistLabel = watchlistButtonLabel(inList, item.title || 'this title');
+  const metaParts = [typeDescription];
+  if (year) metaParts.push(year);
+  if (item.rating) metaParts.push(`★ ${escapeHtml(String(item.rating))}`);
+  const metaLine = metaParts.join(' <span class="text-slate-600">•</span> ');
 
   return `
-    <div class="media-card group cursor-pointer" data-action="open-details" data-subject-id="${escapeHtml(item.subjectId)}" data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}">
+    <article
+      class="media-card group cursor-pointer"
+      data-action="open-details"
+      data-subject-id="${escapeHtml(item.subjectId)}"
+      data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}"
+    >
       <div class="poster-container">
-        <img
-          src="${posterUrl}"
-          alt="${safeTitle}"
-          loading="lazy"
-          decoding="async"
-          class="poster-img"
-        />
+        <button
+          type="button"
+          class="poster-hit"
+          data-action="open-details"
+          data-subject-id="${escapeHtml(item.subjectId)}"
+          data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}"
+          aria-label="View details for ${safeTitle}"
+        >
+          <img
+            src="${posterUrl}"
+            alt="Poster for ${safeTitle}"
+            loading="lazy"
+            decoding="async"
+            class="poster-img"
+          />
+        </button>
 
-        <!-- Quality Badge Top-Left -->
-        <div class="absolute top-2 left-2">
-          <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/80 backdrop-blur-md text-emerald-400 border border-emerald-500/30 shadow">
-            ${qualityBadge}
-          </span>
-        </div>
+        ${quality ? `
+          <div class="absolute top-2 left-2 z-10 pointer-events-none" aria-hidden="true">
+            <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded border backdrop-blur-md shadow ${quality.className}">
+              ${quality.label}
+            </span>
+          </div>
+        ` : ''}
 
-        <!-- Type Badge & Watchlist Quick Toggle Top-Right -->
-        <div class="absolute top-2 right-2 flex items-center gap-1.5 z-10">
-          <span class="text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded shadow ${typeClass}">
-            ${typeLabel}
-          </span>
+        <div class="absolute top-2 right-2 z-20">
           <button
+            type="button"
             data-action="toggle-card-watchlist"
             data-subject-id="${escapeHtml(item.subjectId)}"
-            title="${inList ? 'Remove from Watchlist' : 'Add to Watchlist'}"
-            class="w-6 h-6 rounded-lg ${inList ? 'bg-amber-600 text-white border-amber-400' : 'bg-black/75 hover:bg-amber-600 text-slate-200 hover:text-white border-white/10'} backdrop-blur-md flex items-center justify-center border transition cursor-pointer shadow"
+            data-title="${safeTitle}"
+            title="${escapeHtml(watchlistLabel)}"
+            aria-label="${escapeHtml(watchlistLabel)}"
+            aria-pressed="${inList ? 'true' : 'false'}"
+            class="${watchlistButtonClass(inList)}"
           >
-            <svg class="w-3.5 h-3.5 ${inList ? 'fill-white' : 'fill-none'}" viewBox="0 0 24 24" stroke="currentColor">
+            <svg class="w-4 h-4 ${inList ? 'fill-white' : 'fill-none'}" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
             </svg>
           </button>
         </div>
 
-        <!-- Release Year & Tag Bottom -->
-        <div class="absolute bottom-2 inset-x-2 flex items-center justify-between pointer-events-none">
-          <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-black/85 backdrop-blur-md text-slate-200 border border-white/10 shadow">
-            ${yearDisplay}
-          </span>
-          ${item.tag ? `
-            <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/90 text-white shadow backdrop-blur-md">
+        ${item.tag ? `
+          <div class="absolute bottom-2 inset-x-2 z-10 flex items-center pointer-events-none">
+            <span class="max-w-[70%] truncate text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/90 text-white shadow backdrop-blur-md" title="${escapeHtml(item.tag)}">
               ${escapeHtml(item.tag)}
             </span>
-          ` : ''}
-        </div>
+          </div>
+        ` : ''}
 
-        <!-- Hover Play Overlay (Streaming Platform Style) -->
-        <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center">
-          <div class="w-12 h-12 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-lg shadow-amber-500/50 transform scale-75 group-hover:scale-100 transition-transform">
-            <svg class="w-6 h-6 fill-current ml-0.5" viewBox="0 0 20 20">
-              <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
+        <div class="absolute inset-0 z-10 bg-gradient-to-t from-black/85 via-black/25 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none flex items-center justify-center" aria-hidden="true">
+          <div class="w-12 h-12 rounded-full bg-amber-500/95 text-black flex items-center justify-center shadow-lg shadow-amber-500/40 transform scale-75 group-hover:scale-100 transition-transform">
+            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
             </svg>
           </div>
         </div>
       </div>
 
       <div class="p-3 flex flex-col justify-between flex-1 gap-2">
-        <div>
-          <h3 class="font-bold text-sm text-slate-100 group-hover:text-amber-400 transition-colors line-clamp-1">
+        <div class="space-y-1.5">
+          <h3 class="font-bold text-sm text-slate-100 group-hover:text-amber-400 transition-colors line-clamp-2 min-h-[2.5rem]" title="${safeTitle}">
             ${safeTitle}
           </h3>
-          <div class="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400 font-medium">
-            <span>${typeDescription}</span>
-            <span>•</span>
-            <span class="text-slate-300">${yearDisplay}</span>
+          <div class="flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
+            ${metaLine}
           </div>
-          <div class="text-[10px] text-amber-400/90 font-mono mt-0.5 truncate">
-            ${provLabel}
-          </div>
+          <span class="inline-flex max-w-full items-center gap-1.5 px-1.5 py-0.5 rounded-md border text-[10px] font-mono w-fit ${providerBadgeClass}" title="${provLabel}">
+            <span class="w-1.5 h-1.5 rounded-full bg-current shrink-0" aria-hidden="true"></span>
+            <span class="truncate">${provLabel}</span>
+          </span>
         </div>
 
         <button
-          data-action="open-details" data-subject-id="${escapeHtml(item.subjectId)}" data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}"
-          class="w-full py-1.5 px-3 text-xs font-semibold rounded-lg bg-[#211d19] group-hover:bg-amber-600/90 text-slate-200 group-hover:text-white border border-[#2f2924] group-hover:border-amber-500 transition-all flex items-center justify-center gap-1.5"
+          type="button"
+          data-action="open-details"
+          data-subject-id="${escapeHtml(item.subjectId)}"
+          data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}"
+          aria-label="View details for ${safeTitle}"
+          class="card-cta w-full min-h-[38px] py-1.5 px-3 text-xs font-semibold rounded-lg bg-[#211d19] group-hover:bg-amber-600/90 text-slate-200 group-hover:text-white border border-[#2f2924] group-hover:border-amber-500 transition-all flex items-center justify-center gap-1.5"
         >
-          <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 20 20">
-            <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
           </svg>
-          <span>Watch Now</span>
+          <span>View Details</span>
         </button>
       </div>
-    </div>
+    </article>
   `;
 }
 
@@ -3293,7 +3337,22 @@ function playStreamSource(rawUrl, title, cookie = '', forceProxy = false, stream
     currentPlayback.isProxied = true;
   }
 
-  activeStreamTitle.textContent = title;
+  // Keep the title visible inside the video frame so fullscreen and mobile
+  // playback still show what is playing, including the episode number.
+  const nowPlayingTitle = activeMedia?.title
+    ? downloadDisplayTitle(activeMedia, activeStreamContext)
+    : String(title || 'Stream Player');
+  if (playerMediaTitle) {
+    playerMediaTitle.textContent = nowPlayingTitle;
+    playerMediaTitle.title = nowPlayingTitle;
+  }
+  if (playerNowPlaying) {
+    playerNowPlaying.setAttribute('aria-label', `Now playing: ${nowPlayingTitle}`);
+  }
+  if (activeStreamTitle) {
+    activeStreamTitle.textContent = nowPlayingTitle;
+    activeStreamTitle.title = nowPlayingTitle;
+  }
   updatePlayerMode();
 
   // Record playback in persistent watch history
