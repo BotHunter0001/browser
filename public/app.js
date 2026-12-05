@@ -85,6 +85,25 @@ function safeImageUrl(value, fallback = '') {
   return escapeHtml(normalizeImageUrl(value, fallback));
 }
 
+/**
+ * Remote poster CDNs occasionally time out or block direct requests. Retry
+ * through the local poster proxy once, then fall back to the built-in
+ * placeholder so cards never stay blank forever.
+ */
+function applyPosterFallback(img) {
+  if (!(img instanceof window.HTMLImageElement)) return;
+  const original = img.dataset.poster || '';
+  if (!img.dataset.posterProxyTried && /^https?:\/\//i.test(original)) {
+    img.dataset.posterProxyTried = '1';
+    img.src = `/api/poster?url=${encodeURIComponent(original)}`;
+    return;
+  }
+  if (!img.dataset.posterFallbackApplied) {
+    img.dataset.posterFallbackApplied = '1';
+    img.src = POSTER_FALLBACK;
+  }
+}
+
 let toastTimer = null;
 function showToast(message, kind = 'info') {
   let toast = document.getElementById('appToast');
@@ -155,6 +174,7 @@ const detailsModal = document.getElementById('detailsModal');
 const closeDetailsBtn = document.getElementById('closeDetailsBtn');
 const modalProviderBadge = document.getElementById('modalProviderBadge');
 const modalPoster = document.getElementById('modalPoster');
+modalPoster?.addEventListener('error', () => applyPosterFallback(modalPoster));
 const modalTitle = document.getElementById('modalTitle');
 const modalTypeBadge = document.getElementById('modalTypeBadge');
 const modalYear = document.getElementById('modalYear');
@@ -371,6 +391,7 @@ function filterSeriesEpisodesForAudio(episodes, selectedAudio = 'all', series = 
 if (seriesAudioSelect) {
   seriesAudioSelect.addEventListener('change', () => {
     if (activeMedia) {
+      populateSeriesSeasonOptions(activeMedia, seriesAudioSelect.value);
       renderSeriesHierarchy(activeMedia);
       updateNextEpisodeUi();
     }
@@ -1034,6 +1055,10 @@ const sessionHostBadge = document.getElementById('sessionHostBadge');
 
 // Provider badge styling mapping
 const providerStyles = {
+  movieBoxWeb: {
+    label: 'MovieBox Web',
+    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  },
   addon: {
     label: 'Stremio',
     badgeClass: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
@@ -2343,6 +2368,7 @@ function renderMediaCard(item) {
         >
           <img
             src="${posterUrl}"
+            data-poster="${escapeHtml(normalizeImageUrl(item.poster, ''))}"
             alt="Poster for ${safeTitle}"
             loading="lazy"
             decoding="async"
@@ -2412,7 +2438,7 @@ function renderMediaCard(item) {
           data-subject-id="${escapeHtml(item.subjectId)}"
           data-provider="${escapeHtml(item.provider || 'movieBoxWeb')}"
           aria-label="View details for ${safeTitle}"
-          class="card-cta w-full min-h-[38px] py-1.5 px-3 text-xs font-semibold rounded-lg bg-[#211d19] group-hover:bg-amber-600/90 text-slate-200 group-hover:text-white border border-[#2f2924] group-hover:border-amber-500 transition-all flex items-center justify-center gap-1.5"
+          class="card-cta w-full min-h-[44px] py-2 px-3 text-xs font-semibold rounded-lg bg-[#211d19] group-hover:bg-amber-600/90 text-slate-200 group-hover:text-white border border-[#2f2924] group-hover:border-amber-500 transition-all flex items-center justify-center gap-1.5"
         >
           <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
@@ -2533,30 +2559,65 @@ async function loadDetails(id, provider = 'addon') {
 }
 
 /**
+ * Pick the audio track a series should open on. Original audio wins; English
+ * is the fallback when the provider ships no original track. Hindi stays
+ * available but is never shown by default.
+ */
+function defaultSeriesAudio(series) {
+  const available = new Set();
+  for (const season of (Array.isArray(series?.seasons) ? series.seasons : [])) {
+    for (const episode of (Array.isArray(season?.episodes) ? season.episodes : [])) {
+      const language = getEpisodeAudioLabel(episode, series);
+      if (language && ALLOWED_AUDIO_LANGUAGES.has(language)) available.add(language);
+    }
+  }
+  return ['original', 'english', 'hindi'].find((language) => available.has(language)) || 'original';
+}
+
+/**
+ * Fill the season dropdown with seasons that actually contain episodes for the
+ * chosen audio. Keeps the selector short and stops every language variant from
+ * being listed at once.
+ */
+function populateSeriesSeasonOptions(series, selectedAudio) {
+  if (!seriesSeasonSelect) return;
+  const seasons = Array.isArray(series?.seasons) ? series.seasons : [];
+  const matching = seasons.filter((season) => filterSeriesEpisodesForAudio(
+    Array.isArray(season?.episodes) ? season.episodes : [],
+    selectedAudio,
+    series
+  ).length > 0);
+  const usable = matching.length ? matching : seasons;
+  const numberFor = (season) => String(getSeasonNumberFromValue(season) ?? season?.seasonNumber ?? 1);
+  const numbers = [...new Set(usable.map(numberFor))];
+  const current = String(seriesSeasonSelect.value || '');
+
+  seriesSeasonSelect.innerHTML = usable
+    .map((season) => `<option value="${escapeHtml(numberFor(season))}">${escapeHtml(getSeasonLabel(season))}</option>`)
+    .join('') || '<option value="1">Season 1</option>';
+  seriesSeasonSelect.value = numbers.includes(current) ? current : (numbers[0] || '1');
+}
+
+/**
  * 4. showDetails(movie)
  */
 function showDetails(movie) {
   activeMedia = movie;
   const isSeries = movie.type === 'series' || movie.type === 'tv' || movie.isSeries || (Array.isArray(movie.seasons) && movie.seasons.length > 0);
 
+  const seriesAudio = defaultSeriesAudio(movie);
   if (seriesAudioSelect) {
-    seriesAudioSelect.value = 'all';
+    seriesAudioSelect.value = seriesAudio;
   }
-
-  if (seriesSeasonSelect) {
-    const seasons = Array.isArray(movie.seasons) ? movie.seasons : [];
-    let seasonOpts = '<option value="all">All Seasons</option>';
-    for (const s of seasons) {
-      const sNum = getSeasonNumberFromValue(s) ?? 1;
-      const sTitle = getSeasonLabel(s);
-      seasonOpts += `<option value="${escapeHtml(String(sNum))}">${escapeHtml(sTitle)}</option>`;
-    }
-    seriesSeasonSelect.innerHTML = seasonOpts;
-    seriesSeasonSelect.value = 'all';
-  }
+  // Start on one season so the modal stays short. The dropdown switches the
+  // visible season without ever rendering the whole series at once.
+  populateSeriesSeasonOptions(movie, seriesAudio);
 
   modalTitle.textContent = movie.title || 'Untitled';
   modalSubjectId.textContent = `ID: ${movie.subjectId || ''}`;
+  modalPoster.dataset.poster = normalizeImageUrl(movie.poster, '');
+  delete modalPoster.dataset.posterProxyTried;
+  delete modalPoster.dataset.posterFallbackApplied;
   modalPoster.src = normalizeImageUrl(movie.poster, POSTER_FALLBACK);
 
   // Provider badge
@@ -2569,14 +2630,23 @@ function showDetails(movie) {
   modalTypeBadge.textContent = isSeries ? 'Series' : 'Movie';
   modalTypeBadge.className = `text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded ${isSeries ? 'badge-series' : 'badge-movie'}`;
 
-  // Year & Duration
-  modalYear.textContent = movie.year ? `${movie.year}` : 'Release N/A';
+  // Year & Duration (hide unknown values instead of printing "N/A")
+  if (movie.year) {
+    modalYear.textContent = String(movie.year);
+    modalYear.classList.remove('hidden');
+  } else {
+    modalYear.textContent = '';
+    modalYear.classList.add('hidden');
+  }
   if (modalCountry) {
     const country = movie.country || '';
     modalCountry.textContent = country;
     modalCountry.classList.toggle('hidden', !country);
   }
-  modalDuration.textContent = movie.duration || (isSeries ? 'Multi-Episode' : 'N/A');
+  const duration = String(movie.duration || '').trim();
+  const hasDuration = duration && !/^(n\/?a|unknown)$/i.test(duration);
+  modalDuration.textContent = hasDuration ? duration : (isSeries ? 'Multi-Episode' : '');
+  modalDuration.classList.toggle('hidden', !modalDuration.textContent);
 
   // Rating
   if (movie.rating) {
@@ -2635,7 +2705,14 @@ function showDetails(movie) {
 function renderSeriesHierarchy(series) {
   const seasons = Array.isArray(series.seasons) ? series.seasons : [];
   const selectedAudio = seriesAudioSelect ? String(seriesAudioSelect.value || 'english').toLowerCase() : 'english';
-  const selectedSeason = seriesSeasonSelect ? String(seriesSeasonSelect.value || 'all') : 'all';
+  const firstSeason = seasons[0]
+    ? String(getSeasonNumberFromValue(seasons[0]) ?? seasons[0].seasonNumber ?? 1)
+    : '1';
+  const requestedSeason = seriesSeasonSelect ? String(seriesSeasonSelect.value || '') : '';
+  const selectedSeason = requestedSeason && requestedSeason !== 'all' ? requestedSeason : firstSeason;
+  if (seriesSeasonSelect && seriesSeasonSelect.value !== selectedSeason) {
+    seriesSeasonSelect.value = selectedSeason;
+  }
 
   if (seasons.length === 0) {
     seriesSeasonsList.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No episode links are available for this series.</p>';
@@ -2645,9 +2722,10 @@ function renderSeriesHierarchy(series) {
   const renderedSeasonsHtml = [];
 
   for (const s of seasons) {
-    const seasonNumber = getSeasonNumberFromValue(s);
-    // If season filter is selected and does not match, skip
-    if (selectedSeason !== 'all' && String(seasonNumber ?? s.seasonNumber ?? 1) !== selectedSeason) {
+    const seasonNumber = String(getSeasonNumberFromValue(s) ?? s.seasonNumber ?? 1);
+    // Show only the season chosen in the dropdown; never render the whole
+    // series hierarchy at once.
+    if (seasonNumber !== selectedSeason) {
       continue;
     }
 
@@ -4388,6 +4466,13 @@ loadMoreBtn?.addEventListener('click', loadMoreResults);
 // Placed here (outside showSearchResults) so it's set up exactly once.
 // showSearchResults only replaces innerHTML inside the grid; the grid element
 // itself and its listeners survive the DOM replacement.
+// Failed poster loads retry through the proxy, then show the placeholder.
+resultsGrid.addEventListener('error', (e) => {
+  if (e.target instanceof window.HTMLImageElement && e.target.classList.contains('poster-img')) {
+    applyPosterFallback(e.target);
+  }
+}, true);
+
 resultsGrid.addEventListener('click', (e) => {
   const bookmarkBtn = e.target.closest('[data-action="toggle-card-watchlist"]');
   if (bookmarkBtn) {
@@ -4886,9 +4971,9 @@ function heroGetItem() { return heroItems[heroIndex] || null; }
 
 function heroRenderSlide(item, active) {
   if (!item) return '';
-  const bgUrl = item.poster ? `/api/poster?url=${encodeURIComponent(item.poster)}` : '';
+  const posterUrl = normalizeImageUrl(item.poster, '');
   return `<div class="hero-slide absolute inset-0 transition-opacity duration-700 ${active ? 'opacity-100' : 'opacity-0'}" aria-hidden="${!active}">
-    ${bgUrl ? `<img src="${bgUrl}" alt="" class="w-full h-full object-cover object-center" loading="lazy" style="filter:brightness(0.55) saturate(1.1);">` : '<div class="w-full h-full bg-gradient-to-br from-[#1a1512] to-[#0c0b0a]"></div>'}
+    ${posterUrl ? `<img src="${escapeHtml(posterUrl)}" data-poster="${escapeHtml(posterUrl)}" alt="" class="w-full h-full object-cover object-center" loading="${active ? 'eager' : 'lazy'}" decoding="async" style="filter:brightness(0.58) saturate(1.1);">` : ''}
   </div>`;
 }
 
@@ -4912,9 +4997,19 @@ function heroUpdateContent() {
 function heroUpdateSlides() {
   if (!heroSlides) return;
   heroSlides.innerHTML = heroItems.map((item, i) => heroRenderSlide(item, i === heroIndex)).join('');
+  heroSlides.querySelectorAll('img[data-poster]').forEach((img) => {
+    img.addEventListener('error', () => {
+      if (!img.dataset.heroProxyTried && /^https?:\/\//i.test(img.dataset.poster || '')) {
+        img.dataset.heroProxyTried = '1';
+        img.src = `/api/poster?url=${encodeURIComponent(img.dataset.poster)}`;
+        return;
+      }
+      img.remove();
+    });
+  });
   if (heroDots) {
     heroDots.innerHTML = heroItems.map((_, i) =>
-      `<button class="hero-dot w-2 h-2 rounded-full transition-all ${i === heroIndex ? 'bg-amber-400 scale-125' : 'bg-white/30 hover:bg-white/60'} cursor-pointer" data-hero-index="${i}" aria-label="Go to slide ${i + 1}"></button>`
+      `<button class="hero-dot w-2 h-2 rounded-full transition-all ${i === heroIndex ? 'bg-amber-400 scale-125' : 'bg-white/30 hover:bg-white/60'} cursor-pointer" data-hero-index="${i}" aria-label="Go to slide ${i + 1}" aria-current="${i === heroIndex ? 'true' : 'false'}"><span class="hero-dot-mark" aria-hidden="true"></span></button>`
     ).join('');
   }
   heroUpdateContent();
@@ -4931,9 +5026,11 @@ function heroGoTo(index) {
   });
   if (heroDots) {
     heroDots.querySelectorAll('.hero-dot').forEach((dot, i) => {
-      dot.classList.toggle('bg-amber-400', i === heroIndex);
-      dot.classList.toggle('scale-125', i === heroIndex);
-      dot.classList.toggle('bg-white/30', i !== heroIndex);
+      const current = i === heroIndex;
+      dot.classList.toggle('bg-amber-400', current);
+      dot.classList.toggle('scale-125', current);
+      dot.classList.toggle('bg-white/30', !current);
+      dot.setAttribute('aria-current', current ? 'true' : 'false');
     });
   }
   heroUpdateContent();
@@ -4975,6 +5072,21 @@ const heroCarouselEl = document.getElementById('heroCarousel');
 if (heroCarouselEl) {
   heroCarouselEl.addEventListener('pointerenter', () => { heroPaused = true; });
   heroCarouselEl.addEventListener('pointerleave', () => { heroPaused = false; });
+
+  // Swipe between featured titles on touch screens.
+  let heroSwipeStartX = null;
+  heroCarouselEl.addEventListener('touchstart', (e) => {
+    heroSwipeStartX = e.changedTouches[0]?.clientX ?? null;
+  }, { passive: true });
+  heroCarouselEl.addEventListener('touchend', (e) => {
+    if (heroSwipeStartX == null) return;
+    const deltaX = (e.changedTouches[0]?.clientX ?? heroSwipeStartX) - heroSwipeStartX;
+    heroSwipeStartX = null;
+    if (Math.abs(deltaX) < 40) return;
+    heroPaused = true;
+    heroGoTo(heroIndex + (deltaX < 0 ? 1 : -1));
+    setTimeout(() => { heroPaused = false; }, 3000);
+  }, { passive: true });
 }
 if (heroPrevBtn) heroPrevBtn.addEventListener('click', () => { heroPaused = true; heroGoTo(heroIndex - 1); setTimeout(() => { heroPaused = false; }, 3000); });
 if (heroNextBtn) heroNextBtn.addEventListener('click', () => { heroPaused = true; heroGoTo(heroIndex + 1); setTimeout(() => { heroPaused = false; }, 3000); });
