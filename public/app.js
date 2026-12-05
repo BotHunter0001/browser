@@ -1409,26 +1409,22 @@ function isSeriesMedia(media) {
 function getSeriesEpisodeEntries(media = activeMedia) {
   const seasons = Array.isArray(media?.seasons) ? media.seasons : [];
   if (!seasons.length) return [];
-  const selectedAudio = String(seriesAudioSelect?.value || 'all').toLowerCase();
+  const selectedAudio = String(seriesAudioSelect?.value || 'original').toLowerCase();
   const entries = [];
 
-  seasons.forEach((season, seasonIndex) => {
-    const seasonNumber = Number(
-      getSeasonNumberFromValue(season) ?? season?.seasonNumber ?? seasonIndex + 1
-    ) || seasonIndex + 1;
-    const episodes = Array.isArray(season?.episodes) ? season.episodes : [];
-    const filteredEpisodes = filterSeriesEpisodesForAudio(episodes, selectedAudio, media);
-
-    filteredEpisodes.forEach((episode, episodeIndex) => {
+  // One variant per season number; the provider repeats seasons per audio and
+  // walking every copy would make Next Episode replay the same episode.
+  getSeriesSeasonVariants(media, selectedAudio).forEach((variant) => {
+    variant.episodes.forEach((episode, episodeIndex) => {
       const episodeNumber = getEpisodeDisplayNumber(episode, episodeIndex);
       entries.push({
-        season: seasonNumber,
+        season: Number(variant.seasonNumber),
         episode: episodeNumber,
-        audio: getEpisodeAudioLabel(episode, media) || 'original',
+        audio: getEpisodeAudioLabel(episode, media) || selectedAudio,
         title: String(episode?.title || episode?.name || episode?.label || `Episode ${episodeNumber}`),
         streamId: episode?.streamId || episode?.link || media?.subjectId || '',
         provider: media?.provider || 'addon',
-        seasonIndex,
+        seasonIndex: variant.index,
         episodeIndex,
       });
     });
@@ -2558,12 +2554,14 @@ async function loadDetails(id, provider = 'addon') {
   return response.json();
 }
 
-/**
- * Pick the audio track a series should open on. Original audio wins; English
- * is the fallback when the provider ships no original track. Hindi stays
- * available but is never shown by default.
- */
-function defaultSeriesAudio(series) {
+const SERIES_AUDIO_LABELS = {
+  original: 'Original Audio',
+  english: 'English',
+  hindi: 'Hindi',
+};
+
+/** Languages that actually have episodes in this series. */
+function getSeriesAudioAvailability(series) {
   const available = new Set();
   for (const season of (Array.isArray(series?.seasons) ? series.seasons : [])) {
     for (const episode of (Array.isArray(season?.episodes) ? season.episodes : [])) {
@@ -2571,31 +2569,75 @@ function defaultSeriesAudio(series) {
       if (language && ALLOWED_AUDIO_LANGUAGES.has(language)) available.add(language);
     }
   }
+  return available;
+}
+
+/** Original audio wins; English is the fallback when there is no original. */
+function defaultSeriesAudio(series, available = getSeriesAudioAvailability(series)) {
   return ['original', 'english', 'hindi'].find((language) => available.has(language)) || 'original';
 }
 
+/** Offer only the audio tracks the series really has, defaulting to original. */
+function populateSeriesAudioOptions(series) {
+  if (!seriesAudioSelect) return 'original';
+  const available = getSeriesAudioAvailability(series);
+  const usable = ['original', 'english', 'hindi'].filter((language) => available.has(language));
+  const choices = usable.length ? usable : ['original'];
+  const selected = defaultSeriesAudio(series, available);
+
+  seriesAudioSelect.innerHTML = choices
+    .map((language) => `<option value="${language}">${escapeHtml(SERIES_AUDIO_LABELS[language] || language)}</option>`)
+    .join('');
+  seriesAudioSelect.value = choices.includes(selected) ? selected : choices[0];
+  return seriesAudioSelect.value;
+}
+
 /**
- * Fill the season dropdown with seasons that actually contain episodes for the
- * chosen audio. Keeps the selector short and stops every language variant from
- * being listed at once.
+ * Providers repeat each season once per audio variant ("Original Audio",
+ * "Hindi dub", ...). Pick one entry per season number for the requested
+ * audio, preferring the matching variant over subtitle-only duplicates.
  */
+function getSeriesSeasonVariants(series, selectedAudio) {
+  const audio = String(selectedAudio || 'original').toLowerCase();
+  const seasons = Array.isArray(series?.seasons) ? series.seasons : [];
+  const byNumber = new Map();
+
+  seasons.forEach((season, index) => {
+    const episodes = filterSeriesEpisodesForAudio(
+      Array.isArray(season?.episodes) ? season.episodes : [],
+      audio,
+      series
+    );
+    if (!episodes.length) return;
+
+    const seasonNumber = String(getSeasonNumberFromValue(season) ?? season?.seasonNumber ?? index + 1);
+    const title = normalizeAudioLabel(season?.title || season?.name || season?.label || '');
+    let score = 0;
+    if (/original/.test(title) && audio === 'original') score += 3;
+    if (title.includes(audio)) score += 3;
+    if (/(sub|subtitle)/.test(title)) score -= 2;
+
+    const current = byNumber.get(seasonNumber);
+    if (!current || score > current.score) {
+      byNumber.set(seasonNumber, { season, seasonNumber, episodes, index, score });
+    }
+  });
+
+  return [...byNumber.values()].sort((a, b) => Number(a.seasonNumber) - Number(b.seasonNumber));
+}
+
+/** Fill the season dropdown with one entry per real season. */
 function populateSeriesSeasonOptions(series, selectedAudio) {
   if (!seriesSeasonSelect) return;
-  const seasons = Array.isArray(series?.seasons) ? series.seasons : [];
-  const matching = seasons.filter((season) => filterSeriesEpisodesForAudio(
-    Array.isArray(season?.episodes) ? season.episodes : [],
-    selectedAudio,
-    series
-  ).length > 0);
-  const usable = matching.length ? matching : seasons;
-  const numberFor = (season) => String(getSeasonNumberFromValue(season) ?? season?.seasonNumber ?? 1);
-  const numbers = [...new Set(usable.map(numberFor))];
+  const variants = getSeriesSeasonVariants(series, selectedAudio);
   const current = String(seriesSeasonSelect.value || '');
 
-  seriesSeasonSelect.innerHTML = usable
-    .map((season) => `<option value="${escapeHtml(numberFor(season))}">${escapeHtml(getSeasonLabel(season))}</option>`)
+  seriesSeasonSelect.innerHTML = variants
+    .map((variant) => `<option value="${escapeHtml(variant.seasonNumber)}">${escapeHtml(getSeasonLabel(variant.season))}</option>`)
     .join('') || '<option value="1">Season 1</option>';
-  seriesSeasonSelect.value = numbers.includes(current) ? current : (numbers[0] || '1');
+  seriesSeasonSelect.value = variants.some((variant) => variant.seasonNumber === current)
+    ? current
+    : (variants[0]?.seasonNumber || '1');
 }
 
 /**
@@ -2605,10 +2647,7 @@ function showDetails(movie) {
   activeMedia = movie;
   const isSeries = movie.type === 'series' || movie.type === 'tv' || movie.isSeries || (Array.isArray(movie.seasons) && movie.seasons.length > 0);
 
-  const seriesAudio = defaultSeriesAudio(movie);
-  if (seriesAudioSelect) {
-    seriesAudioSelect.value = seriesAudio;
-  }
+  const seriesAudio = populateSeriesAudioOptions(movie);
   // Start on one season so the modal stays short. The dropdown switches the
   // visible season without ever rendering the whole series at once.
   populateSeriesSeasonOptions(movie, seriesAudio);
@@ -2703,107 +2742,81 @@ function showDetails(movie) {
  * Render Series Hierarchy
  */
 function renderSeriesHierarchy(series) {
-  const seasons = Array.isArray(series.seasons) ? series.seasons : [];
-  const selectedAudio = seriesAudioSelect ? String(seriesAudioSelect.value || 'english').toLowerCase() : 'english';
-  const firstSeason = seasons[0]
-    ? String(getSeasonNumberFromValue(seasons[0]) ?? seasons[0].seasonNumber ?? 1)
-    : '1';
+  const selectedAudio = seriesAudioSelect ? String(seriesAudioSelect.value || 'original').toLowerCase() : 'original';
+  const variants = getSeriesSeasonVariants(series, selectedAudio);
+  const firstSeason = variants[0]?.seasonNumber || '1';
   const requestedSeason = seriesSeasonSelect ? String(seriesSeasonSelect.value || '') : '';
   const selectedSeason = requestedSeason && requestedSeason !== 'all' ? requestedSeason : firstSeason;
   if (seriesSeasonSelect && seriesSeasonSelect.value !== selectedSeason) {
     seriesSeasonSelect.value = selectedSeason;
   }
 
-  if (seasons.length === 0) {
-    seriesSeasonsList.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">No episode links are available for this series.</p>';
-    return;
-  }
-
-  const renderedSeasonsHtml = [];
-
-  for (const s of seasons) {
-    const seasonNumber = String(getSeasonNumberFromValue(s) ?? s.seasonNumber ?? 1);
-    // Show only the season chosen in the dropdown; never render the whole
-    // series hierarchy at once.
-    if (seasonNumber !== selectedSeason) {
-      continue;
-    }
-
-    const episodes = Array.isArray(s.episodes) ? s.episodes : [];
-    const filteredEpisodes = filterSeriesEpisodesForAudio(episodes, selectedAudio, series);
-
-    // CRITICAL: If no playable episodes match this season for the selected audio, DO NOT RENDER THIS SEASON!
-    if (filteredEpisodes.length === 0) continue;
-
-    const episodesHtml = filteredEpisodes.map((episode, idx) => {
-      const epNum = getEpisodeDisplayNumber(episode, idx);
-      const targetId = episode.streamId || episode.link || series.subjectId;
-      const audioLabel = getEpisodeAudioLabel(episode, series) || 'original';
-      const audioBadge = `<span class="text-[10px] uppercase tracking-wide text-amber-400 font-mono font-bold">${escapeHtml(audioLabel)}</span>`;
-
-      return `
-        <div class="episode-row flex items-center justify-between p-2.5 rounded-lg bg-[#0c0b0a] border border-[#2f2924] text-xs hover:border-slate-500 transition gap-2">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-300 font-mono text-[11px] flex items-center justify-center font-bold shrink-0">
-              ${epNum}
-            </span>
-            <div class="min-w-0">
-              <div class="text-slate-200 font-semibold truncate">${escapeHtml(episode.title || `Episode ${epNum}`)}</div>
-              <div class="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400">
-                <span>Audio:</span>
-                ${audioBadge}
-              </div>
-            </div>
-          </div>
-          <button
-            data-action="load-streams"
-            data-stream-id="${escapeHtml(targetId)}"
-            data-provider="${escapeHtml(series.provider || 'addon')}"
-            data-ep-title="${escapeHtml(series.title)}"
-            data-season="${escapeHtml(String(getSeasonNumberFromValue(s) ?? s.seasonNumber ?? 1))}"
-            data-episode="${epNum}"
-            data-audio="${escapeHtml(audioLabel)}"
-            aria-pressed="false"
-            class="text-[11px] font-mono px-2.5 py-1.5 rounded-lg bg-[#211d19] hover:bg-amber-600 text-slate-200 hover:text-white transition shrink-0 font-bold"
-          >
-            Find Play / Download
-          </button>
-        </div>
-      `;
-    }).join('');
-
-    const seasonLabel = getSeasonLabel(s);
-
-    renderedSeasonsHtml.push(`
-      <div class="border border-[#2f2924] rounded-xl p-3 bg-[#161412] space-y-2">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2 font-bold text-sm text-slate-200">
-            <svg class="w-4 h-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-            </svg>
-            <span>${escapeHtml(seasonLabel)}</span>
-          </div>
-          <span class="text-xs font-mono text-slate-400">${filteredEpisodes.length} Episode${filteredEpisodes.length === 1 ? '' : 's'}</span>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-          ${episodesHtml}
-        </div>
-      </div>
-    `);
-  }
-
-  if (renderedSeasonsHtml.length === 0) {
-    const audioName = selectedAudio === 'all' ? 'English, Hindi, or Original' : selectedAudio.charAt(0).toUpperCase() + selectedAudio.slice(1);
+  const variant = variants.find((entry) => entry.seasonNumber === selectedSeason);
+  if (!variant) {
+    const audioName = SERIES_AUDIO_LABELS[selectedAudio] || 'this';
     seriesSeasonsList.innerHTML = `
       <div class="py-6 px-4 text-center rounded-xl bg-[#161412] border border-[#2f2924] space-y-1">
         <p class="text-xs text-slate-300 font-semibold">No episodes found for ${escapeHtml(audioName)} audio.</p>
-        <p class="text-[11px] text-slate-500">Supported audio languages: English, Hindi, and Original Audio.</p>
+        <p class="text-[11px] text-slate-500">Choose another audio track above.</p>
       </div>
     `;
     return;
   }
 
-  seriesSeasonsList.innerHTML = renderedSeasonsHtml.join('');
+  const episodesHtml = variant.episodes.map((episode, idx) => {
+    const epNum = getEpisodeDisplayNumber(episode, idx);
+    const targetId = episode.streamId || episode.link || series.subjectId;
+    const audioLabel = getEpisodeAudioLabel(episode, series) || selectedAudio;
+
+    return `
+      <div class="episode-row flex items-center justify-between p-2.5 rounded-lg bg-[#0c0b0a] border border-[#2f2924] text-xs hover:border-slate-500 transition gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-6 h-6 rounded-full bg-indigo-500/20 text-indigo-300 font-mono text-[11px] flex items-center justify-center font-bold shrink-0">
+            ${epNum}
+          </span>
+          <div class="min-w-0">
+            <div class="text-slate-200 font-semibold truncate">${escapeHtml(episode.title || `Episode ${epNum}`)}</div>
+          </div>
+        </div>
+        <button
+          data-action="load-streams"
+          data-stream-id="${escapeHtml(targetId)}"
+          data-provider="${escapeHtml(series.provider || 'addon')}"
+          data-ep-title="${escapeHtml(series.title)}"
+          data-season="${escapeHtml(variant.seasonNumber)}"
+          data-episode="${epNum}"
+          data-audio="${escapeHtml(audioLabel)}"
+          aria-pressed="false"
+          class="text-[11px] font-mono px-2.5 py-1.5 rounded-lg bg-[#211d19] hover:bg-amber-600 text-slate-200 hover:text-white transition shrink-0 font-bold"
+        >
+          Find Play / Download
+        </button>
+      </div>
+    `;
+  }).join('');
+
+  const variantTitle = String(variant.season?.title || variant.season?.name || '').trim();
+  const variantLabel = variantTitle && !/^season\s*\d+$/i.test(variantTitle)
+    ? variantTitle
+    : (SERIES_AUDIO_LABELS[selectedAudio] || '');
+
+  seriesSeasonsList.innerHTML = `
+    <div class="border border-[#2f2924] rounded-xl p-3 bg-[#161412] space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2 font-bold text-sm text-slate-200">
+          <svg class="w-4 h-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+          </svg>
+          <span>${escapeHtml(getSeasonLabel(variant.season))}</span>
+          ${variantLabel ? `<span class="text-[10px] uppercase tracking-wide text-amber-400 font-mono font-bold">${escapeHtml(variantLabel)}</span>` : ''}
+        </div>
+        <span class="text-xs font-mono text-slate-400 shrink-0">${variant.episodes.length} Episode${variant.episodes.length === 1 ? '' : 's'}</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+        ${episodesHtml}
+      </div>
+    </div>
+  `;
 
   if (activeStreamContext?.season != null && activeStreamContext?.episode != null) {
     markSelectedEpisode(
