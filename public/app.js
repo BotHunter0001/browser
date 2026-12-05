@@ -457,6 +457,13 @@ const sleepTimerSelect = document.getElementById('sleepTimerSelect');
 const autoNextToggle = document.getElementById('autoNextToggle');
 const nextEpisodeBtn = document.getElementById('nextEpisodeBtn');
 const nextEpisodeBtnLabel = document.getElementById('nextEpisodeBtnLabel');
+const playerEpisodesBtn = document.getElementById('playerEpisodesBtn');
+const playerEpisodePicker = document.getElementById('playerEpisodePicker');
+const closePlayerEpisodePickerBtn = document.getElementById('closePlayerEpisodePicker');
+const playerEpisodePickerTitle = document.getElementById('playerEpisodePickerTitle');
+const playerEpisodeSeasonSelect = document.getElementById('playerEpisodeSeasonSelect');
+const playerEpisodeAudioBadge = document.getElementById('playerEpisodeAudioBadge');
+const playerEpisodeList = document.getElementById('playerEpisodeList');
 const playerSeekFeedback = document.getElementById('playerSeekFeedback');
 const playerSeekDelta = document.getElementById('playerSeekDelta');
 const playerSeekTarget = document.getElementById('playerSeekTarget');
@@ -763,6 +770,7 @@ function showPlayerControls() {
     playerControlsTimeout = setTimeout(() => {
       if (activeScrub) return;
       if (!playerSettingsMenu?.classList.contains('hidden')) return;
+      if (playerEpisodePicker && !playerEpisodePicker.classList.contains('hidden')) return;
       videoPlayerContainer.classList.add('controls-hidden');
     }, 2600);
   }
@@ -1026,6 +1034,9 @@ document.addEventListener('keydown', (event) => {
   } else if (lower === 'n' && nextEpisodeBtn && !nextEpisodeBtn.disabled && !nextEpisodeBtn.classList.contains('hidden')) {
     event.preventDefault();
     nextEpisodeBtn.click();
+  } else if (lower === 'e' && playerEpisodesBtn && !playerEpisodesBtn.classList.contains('hidden')) {
+    event.preventDefault();
+    playerEpisodesBtn.click();
   } else if (lower === 'f') {
     event.preventDefault();
     playerFullscreenBtn?.click();
@@ -1041,6 +1052,9 @@ document.addEventListener('keydown', (event) => {
   } else if (lower === 's') {
     event.preventDefault();
     playerSettingsBtn?.click();
+  } else if (key === 'Escape' && playerEpisodePicker && !playerEpisodePicker.classList.contains('hidden')) {
+    event.preventDefault();
+    closePlayerEpisodePicker();
   } else if (key === 'Escape' && playerSettingsMenu && !playerSettingsMenu.classList.contains('hidden')) {
     playerSettingsMenu.classList.add('hidden');
     playerSettingsBtn?.setAttribute('aria-expanded', 'false');
@@ -1519,9 +1533,13 @@ function getNextEpisodeContext() {
 }
 
 function updateNextEpisodeUi() {
+  const seriesSelected = isSeriesMedia(activeMedia);
+  playerEpisodesBtn?.classList.toggle('hidden', !seriesSelected);
+  videoPlayerContainer?.classList.toggle('has-episodes', seriesSelected);
+  if (!seriesSelected) closePlayerEpisodePicker();
   if (!nextEpisodeBtn) return;
   const currentEpisode = Number(activeStreamContext?.episode);
-  const showForSeries = isSeriesMedia(activeMedia) &&
+  const showForSeries = seriesSelected &&
     activeStreamContext?.episode != null &&
     Number.isFinite(currentEpisode) &&
     currentEpisode > 0;
@@ -1611,10 +1629,19 @@ function triggerAutoNextCountdown(nextCtx) {
   }, 1000);
 }
 
-async function playNextEpisode(ctx) {
+async function playEpisodeContext(ctx, failureLabel = 'episode') {
   if (!ctx || nextEpisodeLoading) return;
   nextEpisodeLoading = true;
   updateNextEpisodeUi();
+  closePlayerEpisodePicker();
+  const hasEpisodeNumber = Number.isFinite(Number(ctx.season)) && Number.isFinite(Number(ctx.episode));
+  const episodeLabel = hasEpisodeNumber
+    ? `S${String(ctx.season).padStart(2, '0')} E${String(ctx.episode).padStart(2, '0')}`
+    : 'episode';
+  if (playerContainer && !playerContainer.classList.contains('hidden')) {
+    setPlayerLoading(true, `Loading ${episodeLabel}…`);
+  }
+
   try {
     await loadStreams(ctx.streamId, ctx.provider, {
       title: ctx.seriesTitle,
@@ -1626,15 +1653,139 @@ async function playNextEpisode(ctx) {
     if (firstPlayable) {
       firstPlayable.click();
     } else {
-      showError('No playable source was found for the next episode.');
+      setPlayerLoading(false);
+      showError(`No playable source was found for ${failureLabel}.`);
     }
   } catch (err) {
-    showError('Could not load the next episode: ' + err.message);
+    setPlayerLoading(false);
+    showError(`Could not load ${failureLabel}: ` + err.message);
   } finally {
     nextEpisodeLoading = false;
     updateNextEpisodeUi();
   }
 }
+
+async function playNextEpisode(ctx) {
+  await playEpisodeContext(ctx, 'the next episode');
+}
+
+function currentSeriesAudio() {
+  return String(activeStreamContext?.audio || seriesAudioSelect?.value || 'original').toLowerCase();
+}
+
+function renderPlayerEpisodeList(seasonNumber, audio = currentSeriesAudio()) {
+  if (!playerEpisodeList) return;
+  const variants = getSeriesSeasonVariants(activeMedia, audio);
+  const variant = variants.find((entry) => entry.seasonNumber === String(seasonNumber)) || variants[0];
+  if (!variant) {
+    playerEpisodeList.innerHTML = '<p class="player-episode-empty">No episodes are available for this audio.</p>';
+    return;
+  }
+
+  if (playerEpisodeSeasonSelect && playerEpisodeSeasonSelect.value !== variant.seasonNumber) {
+    playerEpisodeSeasonSelect.value = variant.seasonNumber;
+  }
+
+  playerEpisodeList.innerHTML = variant.episodes.map((episode, idx) => {
+    const epNum = getEpisodeDisplayNumber(episode, idx);
+    const current = String(activeStreamContext?.season ?? '') === variant.seasonNumber
+      && Number(activeStreamContext?.episode) === Number(epNum);
+    const title = String(episode.title || `Episode ${epNum}`);
+    const displayName = /^(s\d+\s*)?e\d+$/i.test(title.trim()) ? `Episode ${epNum}` : title;
+    const streamId = episode.streamId || episode.link || activeMedia?.subjectId || '';
+    const episodeAudio = getEpisodeAudioLabel(episode, activeMedia) || audio;
+
+    return `
+      <button
+        type="button"
+        class="player-episode-item${current ? ' is-current' : ''}"
+        data-player-season="${escapeHtml(variant.seasonNumber)}"
+        data-player-episode="${epNum}"
+        data-stream-id="${escapeHtml(streamId)}"
+        data-audio="${escapeHtml(episodeAudio)}"
+        data-episode-title="${escapeHtml(title)}"
+        ${current ? 'aria-current="true"' : ''}
+      >
+        <span class="player-episode-number">E${String(epNum).padStart(2, '0')}</span>
+        <span class="player-episode-name">${escapeHtml(displayName)}</span>
+        ${current ? '<span class="player-episode-playing">Playing</span>' : ''}
+      </button>
+    `;
+  }).join('');
+}
+
+function openPlayerEpisodePicker() {
+  if (!playerEpisodePicker || !isSeriesMedia(activeMedia)) return;
+
+  playerSettingsMenu?.classList.add('hidden');
+  playerSettingsBtn?.setAttribute('aria-expanded', 'false');
+
+  const audio = currentSeriesAudio();
+  const variants = getSeriesSeasonVariants(activeMedia, audio);
+  playerEpisodePicker.dataset.audio = audio;
+
+  if (playerEpisodePickerTitle) {
+    playerEpisodePickerTitle.textContent = activeMedia?.title || 'Episodes';
+  }
+  if (playerEpisodeAudioBadge) {
+    playerEpisodeAudioBadge.textContent = SERIES_AUDIO_LABELS[audio] || audio;
+  }
+  if (playerEpisodeSeasonSelect) {
+    playerEpisodeSeasonSelect.innerHTML = variants
+      .map((variant) => `<option value="${escapeHtml(variant.seasonNumber)}">${escapeHtml(getSeasonLabel(variant.season))}</option>`)
+      .join('') || '<option value="1">Season 1</option>';
+    const currentSeason = String(activeStreamContext?.season || variants[0]?.seasonNumber || '1');
+    playerEpisodeSeasonSelect.value = variants.some((variant) => variant.seasonNumber === currentSeason)
+      ? currentSeason
+      : (variants[0]?.seasonNumber || '1');
+  }
+
+  renderPlayerEpisodeList(playerEpisodeSeasonSelect?.value || '1', audio);
+  playerEpisodePicker.classList.remove('hidden');
+  videoPlayerContainer?.classList.add('picker-open');
+  playerEpisodesBtn?.setAttribute('aria-expanded', 'true');
+  if (playerControlsTimeout) {
+    clearTimeout(playerControlsTimeout);
+    playerControlsTimeout = null;
+  }
+  showPlayerControls();
+  closePlayerEpisodePickerBtn?.focus({ preventScroll: true });
+}
+
+function closePlayerEpisodePicker() {
+  if (!playerEpisodePicker || playerEpisodePicker.classList.contains('hidden')) return;
+  playerEpisodePicker.classList.add('hidden');
+  videoPlayerContainer?.classList.remove('picker-open');
+  playerEpisodesBtn?.setAttribute('aria-expanded', 'false');
+  showPlayerControls();
+}
+
+playerEpisodesBtn?.addEventListener('click', () => {
+  if (playerEpisodePicker && !playerEpisodePicker.classList.contains('hidden')) {
+    closePlayerEpisodePicker();
+  } else {
+    openPlayerEpisodePicker();
+  }
+});
+
+closePlayerEpisodePickerBtn?.addEventListener('click', closePlayerEpisodePicker);
+
+playerEpisodeSeasonSelect?.addEventListener('change', () => {
+  renderPlayerEpisodeList(playerEpisodeSeasonSelect.value, playerEpisodePicker?.dataset.audio);
+});
+
+playerEpisodeList?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-player-episode]');
+  if (!button) return;
+  playEpisodeContext({
+    seriesTitle: activeMedia?.title || 'Series',
+    streamId: button.dataset.streamId,
+    provider: activeMedia?.provider || 'movieBoxWeb',
+    season: Number(button.dataset.playerSeason),
+    episode: Number(button.dataset.playerEpisode),
+    audio: button.dataset.audio,
+  }, `S${String(button.dataset.playerSeason || '').padStart(2, '0')} E${String(button.dataset.playerEpisode || '').padStart(2, '0')}`);
+});
 
 videoPlayer?.addEventListener('loadedmetadata', applyPendingResumePosition);
 videoPlayer?.addEventListener('canplay', applyPendingResumePosition);
@@ -2397,11 +2548,14 @@ function renderMediaCard(item) {
           </button>
         </div>
 
-        ${item.tag ? `
-          <div class="absolute bottom-2 inset-x-2 z-10 flex items-center pointer-events-none">
-            <span class="max-w-[70%] truncate text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/90 text-white shadow backdrop-blur-md" title="${escapeHtml(item.tag)}">
-              ${escapeHtml(item.tag)}
-            </span>
+        ${year || item.tag ? `
+          <div class="absolute bottom-2 inset-x-2 z-10 flex items-center justify-between gap-1.5 pointer-events-none">
+            ${year ? `<span class="poster-year-badge text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-black/80 text-slate-100 border border-white/15 shadow backdrop-blur-md">${year}</span>` : '<span></span>'}
+            ${item.tag ? `
+              <span class="max-w-[62%] truncate text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-500/90 text-white shadow backdrop-blur-md" title="${escapeHtml(item.tag)}">
+                ${escapeHtml(item.tag)}
+              </span>
+            ` : ''}
           </div>
         ` : ''}
 
@@ -3746,6 +3900,7 @@ function toggleStreamMode() {
 
 function closeVideoPlayer() {
   cancelAutoNext();
+  closePlayerEpisodePicker();
   hideSeekFeedback();
   activeScrub = null;
   hideSeekTooltip();
@@ -4835,20 +4990,20 @@ function renderProvidersModalList() {
         data-provider-name="${escapeHtml(p.name)}"
         class="provider-modal-card p-3 rounded-xl border ${isSelected ? 'border-amber-500/80 bg-amber-500/10 ring-1 ring-amber-500/50' : 'border-[#2f2924] bg-[#161412] hover:border-[#423a33] hover:bg-[#1f1b17]'} cursor-pointer transition flex items-center justify-between gap-2.5 group"
       >
-        <div class="min-w-0 flex-1">
+        <div class="provider-card-copy min-w-0 flex-1">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-bold text-white group-hover:text-amber-400 transition truncate">${escapeHtml(p.name)}</span>
-            ${isSelected ? '<span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500 text-black font-extrabold uppercase">Active</span>' : ''}
+            <span class="provider-card-name text-xs font-bold text-white group-hover:text-amber-400 transition truncate">${escapeHtml(p.name)}</span>
+            ${isSelected ? '<span class="provider-card-active text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500 text-black font-extrabold uppercase">Active</span>' : ''}
           </div>
-          <p class="text-[10px] text-slate-400 truncate mt-0.5">${escapeHtml(p.tagline || p.category || 'Streaming provider')}</p>
-          <div class="flex items-center gap-1.5 mt-1 min-w-0">
-            <span class="text-[9px] text-amber-400/90 font-mono truncate">${escapeHtml(tagLine)}</span>
-            <span class="text-slate-600 shrink-0">•</span>
-            <span class="text-[9px] text-slate-500 font-mono truncate">${escapeHtml(p.category || 'General')}</span>
+          <p class="provider-card-tagline text-[10px] text-slate-400 truncate mt-0.5">${escapeHtml(p.tagline || p.category || 'Streaming provider')}</p>
+          <div class="provider-card-tags flex items-center gap-1.5 mt-1 min-w-0">
+            <span class="provider-card-taglist text-[9px] text-amber-400/90 font-mono truncate">${escapeHtml(tagLine)}</span>
+            <span class="provider-card-dot text-slate-600 shrink-0">•</span>
+            <span class="provider-card-category text-[9px] text-slate-500 font-mono truncate">${escapeHtml(p.category || 'General')}</span>
           </div>
         </div>
         <div class="shrink-0">
-          <span class="inline-flex items-center justify-center px-2.5 py-1 text-[11px] font-bold rounded-lg ${isSelected ? 'bg-amber-500 text-black' : 'bg-[#211d19] group-hover:bg-amber-600 text-slate-200 group-hover:text-white border border-[#2f2924]'} transition">
+          <span class="provider-card-state inline-flex items-center justify-center px-2.5 py-1 text-[11px] font-bold rounded-lg ${isSelected ? 'bg-amber-500 text-black' : 'bg-[#211d19] group-hover:bg-amber-600 text-slate-200 group-hover:text-white border border-[#2f2924]'} transition">
             ${isSelected ? 'Selected' : 'Use'}
           </span>
         </div>

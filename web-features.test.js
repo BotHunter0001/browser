@@ -95,6 +95,33 @@ test('series player has a real next-episode button and series-only resolver', ()
   assert.ok(css.includes('.player-control-btn.hidden'), 'series-only button can actually be hidden');
 });
 
+test('series player can switch episodes without leaving playback', () => {
+  for (const id of [
+    'playerEpisodesBtn',
+    'playerEpisodePicker',
+    'closePlayerEpisodePicker',
+    'playerEpisodeSeasonSelect',
+    'playerEpisodeAudioBadge',
+    'playerEpisodeList',
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `${id} exists in the player`);
+  }
+  assert.ok(app.includes('function openPlayerEpisodePicker'));
+  assert.ok(app.includes('function closePlayerEpisodePicker'));
+  assert.ok(app.includes('function renderPlayerEpisodeList'));
+  assert.ok(app.includes('async function playEpisodeContext'));
+  assert.ok(app.includes("lower === 'e'"), 'E opens the episode picker');
+  assert.ok(app.includes("key === 'Escape' && playerEpisodePicker"), 'Escape closes the episode picker');
+  assert.ok(css.includes('.player-episode-picker'));
+  assert.ok(css.includes('.player-episodes-btn'));
+  assert.ok(css.includes('.video-player-container.picker-open'), 'the picker gets room on phones');
+});
+
+test('media cards show the release year on the poster', () => {
+  assert.ok(app.includes('poster-year-badge'));
+  assert.ok(app.includes('${year || item.tag ?'));
+});
+
 test('series audio defaults to original or English and shows one language at a time', () => {
   assert.ok(html.includes('id="seriesAudioSelect"'));
   assert.ok(!html.includes('All (English, Hindi, Original)'), 'the every-language option is gone');
@@ -233,6 +260,30 @@ test('provider picker has content filters and does not steal mobile focus', () =
   assert.ok(app.includes('p.tags.includes(activeFilter)'), 'filters match provider content tags');
   assert.ok(app.includes('providersSearchInput.blur()'), 'closing the picker dismisses the mobile keyboard');
   assert.ok(app.includes('document.activeElement.blur()'), 'opening the picker does not autofocus search');
+});
+
+test('provider picker leaves room for the provider list on phones', () => {
+  for (const className of [
+    'providers-modal-head',
+    'providers-title-long',
+    'providers-search-row',
+    'providers-filter-pills',
+    'providers-modal-footer',
+    'provider-card-name',
+  ]) {
+    assert.ok(html.includes(className) || app.includes(className), `${className} is present`);
+  }
+  assert.ok(css.includes('height: 100dvh'), 'the picker uses the full phone height');
+  assert.ok(css.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'), 'providers are two columns on phones');
+  assert.ok(css.includes('flex-wrap: nowrap'), 'filter pills scroll horizontally instead of wrapping');
+  assert.ok(css.includes('.providers-modal-footer'), 'the footer is tuned for phones');
+});
+
+test('moviebox catalog entries keep their release year', () => {
+  const posts = read('vega-dist', 'movieBoxWeb', 'posts.js');
+  assert.ok(posts.includes('releaseDate'), 'the trending payload release date is mapped');
+  assert.ok(posts.includes('year'), 'the provider exposes a year on catalog posts');
+  assert.ok(app.includes('metaParts.push(year)'), 'media cards render the year');
 });
 
 test('browse genre is not forwarded as a provider catalog filter', () => {
